@@ -49,6 +49,17 @@ partial class Tests
     }
     static void BenchTests()
     {
+        var plan=new LoadTrial();
+        Check(plan.SetPower("148,5 + 148.25") && plan.EnteredPower=="148,5 + 148,25 = 296,75 Вт","two independent AC meters");
+        Check(plan.SetPower("300") && !plan.SplitLoad && plan.Watts==300,"single combined meter");
+        foreach(var badPower in new[]{"","-1","1+","0+1","1e3","1+-1","1+2+3","NaN","1+0.1234","1+1000000","0,01"})
+            Check(!plan.SetPower(badPower),"invalid branch power "+badPower);
+        var tooMuch=BeginTrial();
+        Check(tooMuch.Bench.SetPower("150+150"),"enter 300 watts");
+        var limited=StepSample(0,true);
+        limited.RatedPower=250;
+        tooMuch.Add(limited);
+        Check(tooMuch.End!=End.Running && !tooMuch.Bench.Valid,"combined load exceeds UPS rating");
         int seconds;
         Check(LoadTrial.TimeInput("9:30",out seconds) && seconds==570,"time parser");
         foreach(var value in new[]{"0","70:00","00:60","-1",":30","1:3","1:05:02","60:01"})
@@ -108,7 +119,8 @@ partial class Tests
     }
     static void BenchUI()
     {
-        var a=new Archive("artifacts/rack-"+Guid.NewGuid().ToString("N"));
+        string directory="artifacts/rack-"+Guid.NewGuid().ToString("N");
+        var a=new Archive(directory);
         var board=new Dashboard(a,false,true);
         board.Get<CheckBox>("AutoStart").IsChecked=false;
         for(int i=0;i<4;i++) board.Add(new ControlledInput(),"u"+i);
@@ -119,17 +131,18 @@ partial class Tests
         foreach(var c in view.Cells)
         {
             Check(!c.ActionButton.IsEnabled,"explicit readiness");
-            c.WattBox.Text="150";c.TagBox.Text="ИБП-00"+c.Number;c.Confirm.IsChecked=true;
+            c.WattBox.Text=c.Number==1?"148+149":"150";c.TagBox.Text="ИБП-00"+c.Number;c.Confirm.IsChecked=true;
             view.Refresh();c.ActionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         Check(view.Cells.All(c=>c.Active),"four independent stations");
         var items=board.Get<ComboBox>("Selector").Items.Cast<Slot>().ToList();
+        Check(items[0].Run.Bench.Watts==297 && items.Skip(1).All(s=>s.Run.Bench.Watts==150),"split readings only on first station");
         Check(items.Select(s=>s.Run.Bench.Station).Distinct().Count()==4 && items.All(s=>!s.Run.TestRequested),"unique stations only");
         for (int i=0;i<4;i++)
         {
             for(int j=0;j<=4+2*i;j+=2)
             {
-                var s=StepSample(j,j<6);s.Load=42;
+                var s=StepSample(j,j<6);s.Load=i==0?83:42;
                 if (i==3 && j==10) s.Low=true;
                 items[i].Run.Add(s);
             }
@@ -139,6 +152,9 @@ partial class Tests
         Snapshot(root,"Rack",1090,814);
         foreach(var c in view.Cells) c.ActionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ControlledInput.Allow.Set();
+        var saved=new Archive(directory);
+        var split=saved.Items.Single(x=>x.Run.Bench.Station==1).Run;
+        Check(Report.Text(split).Contains("148 + 149 = 297 Вт") && Report.Csv(split).TrimEnd().EndsWith(";148;149"),"dual meter archive and exports");
         Check(a.Items.Count==4 && a.Items.All(x=>x.Run.End==End.Stopped),"stopped records");
     }
 }

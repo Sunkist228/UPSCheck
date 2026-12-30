@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -137,14 +136,15 @@ namespace UpsCheck
                     devices.Children.Add(id);
                     devices.Children.Add(Group(Line("Подключённый ИБП",12),DeviceBox));body.Children.Add(devices);
                     var row=new DockPanel {Margin=new Thickness(0,6,0,0)};
-                    WattBox=Entry("",8);
-                    WattBox.ToolTip="Фактические ватты по внешнему прибору. Не вводите полную мощность в В·А.";
+                    WattBox=Entry("",24);
+                    WattBox.ToolTip="Активная мощность на выходе одного ИБП. Введите общие ватты или два отдельных показания, например 148+149. Не складывайте измерения одной нагрузки.";
                     TimeBox=Entry("05:00",6);
                     Profile=Choice();
                     Profile.ItemsSource=new[]{"По времени","До низкого заряда"};
                     var time=Group(timeLabel,TimeBox);time.Width=127;
                     DockPanel.SetDock(time,Dock.Right);row.Children.Add(time);
-                    var power=Group(Line("Нагрузка, Вт",12),WattBox);power.Width=108;
+                    var wattsLabel=Line("Нагрузка, Вт",12);
+                    var power=Group(wattsLabel,WattBox);power.Width=128;
                     DockPanel.SetDock(power,Dock.Right);row.Children.Add(power);
                     row.Children.Add(Group(Line("Критерий",12),Profile));
                     body.Children.Add(row);
@@ -179,7 +179,12 @@ namespace UpsCheck
                         Confirm.IsChecked=false;
                         if (s!=bound && s!=null) { last=null;record=null;bound=null;TimeBox.Text=Profile.SelectedIndex==0?"05:00":"";WattBox.Clear(); }
                     };
-                    WattBox.TextChanged+=(sender,e)=>Confirm.IsChecked=false;
+                    WattBox.TextChanged+=(sender,e)=>{
+                        Confirm.IsChecked=false;
+                        var input=new LoadTrial();
+                        wattsLabel.Text=!WattBox.Text.Contains("+") ? "Нагрузка, Вт" :
+                            input.SetPower(WattBox.Text) ? "Всего "+LoadTrial.PowerText(input.Watts)+" Вт" : "Введите Вт + Вт";
+                    };
                     TimeBox.TextChanged+=(sender,e)=>Confirm.IsChecked=false;
                 }
                 void Toggle()
@@ -191,15 +196,15 @@ namespace UpsCheck
                     }
                     var slot=DeviceBox.SelectedItem as Slot;
                     if (slot==null || slot.Active || slot.Busy || slot.Removed || dash.demo) return;
-                    double w;int seconds=0;
+                    int seconds=0;
                     bool low=Profile.SelectedIndex==1;
-                    if (!double.TryParse(WattBox.Text.Trim().Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out w) ||
-                        !(w>=1 && w<=1000000) || (slot.Run!=null && slot.Run.Last.RatedPower>0 && w>slot.Run.Last.RatedPower))
-                    { MessageBox.Show(view.owner,"Введите проверенную мощность в ваттах в пределах номинала ИБП.");return; }
+                    var t=new LoadTrial {Station=Number,UntilLow=low,Confirmed=Confirm.IsChecked==true};
+                    if (!t.SetPower(WattBox.Text) || (slot.Run!=null && slot.Run.Last.RatedPower>0 && t.Watts>slot.Run.Last.RatedPower))
+                    { MessageBox.Show(view.owner,"Введите общую мощность или два отдельных показания (148+149) в пределах номинала ИБП. Допускается до трёх знаков после запятой.");return; }
                     if ((!low || !string.IsNullOrWhiteSpace(TimeBox.Text)) && (!LoadTrial.TimeInput(TimeBox.Text,out seconds) || (!low && seconds<60)))
                     { MessageBox.Show(view.owner,"Укажите минуты или мин:сс. Выдержка от 1 до 60 минут. Эталон можно оставить пустым.");return; }
-                    var t=new LoadTrial {Station=Number,Watts=w,UntilLow=low,Confirmed=Confirm.IsChecked==true,
-                        MinimumSeconds=low?0:seconds,ReferenceSeconds=low?seconds:0};
+                    t.MinimumSeconds=low?0:seconds;
+                    t.ReferenceSeconds=low?seconds:0;
                     if (t.Invalid()!="") {MessageBox.Show(view.owner,t.Invalid());return;}
                     if (low && MessageBox.Show(view.owner,"Место "+Number+"  ·  "+slot.Info.Caption+
                         "\n\nРазряд до первого сигнала низкого заряда, максимум 60 минут. Выход может отключиться. "+
@@ -239,7 +244,8 @@ namespace UpsCheck
                     {
                         state.Text=slot==null ? "Свободно" : !free ? "Идёт опрос" : "Настройка";
                         prompt.Text=dash.demo ? "Стенд недоступен в демонстрации." : slot==null ? "Выберите ИБП после подключения по USB." :
-                            !free ? "Дождитесь окончания опроса этого ИБП." : "Укажите ватты по прибору. Сеть должна быть включена. Эталон можно не задавать.";
+                            !free ? "Дождитесь окончания опроса этого ИБП." : "Сохраните питание от сети. Введите Вт по прибору или два показания отдельных нагрузок, например 148+149.";
+
                     }
                     else if (running)
                     {

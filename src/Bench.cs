@@ -22,6 +22,42 @@ namespace UpsCheck
         public int Station;
         public string Driver="Ручной стенд";
         public double Watts;
+        public double[] BranchWatts;
+        public bool SplitLoad {get {return BranchWatts!=null && BranchWatts.Length==2;}}
+        public static string PowerText(double value)
+        {
+            return value.ToString("0.###",CultureInfo.GetCultureInfo("ru-RU"));
+        }
+        public string EnteredPower
+        {
+            get
+            {
+                var total=PowerText(Watts)+" Вт";
+                return SplitLoad ? PowerText(BranchWatts[0])+" + "+PowerText(BranchWatts[1])+" = "+total : total;
+            }
+        }
+        // Both wattmeters must measure separate AC loads on the same UPS.
+        public bool SetPower(string input)
+        {
+            if (Phase!=BenchPhase.Check) return false;
+            var parts=(input??"").Split('+');
+            if (parts.Length>2) return false;
+            var watts=new double[parts.Length];
+            decimal total=0;
+            for (int i=0;i<parts.Length;i++)
+            {
+                decimal value;
+                var text=parts[i].Trim().Replace(',','.');
+                if (!decimal.TryParse(text,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value) ||
+                    value<=0 || value>1000000 || decimal.Round(value,3)!=value) return false;
+                watts[i]=(double)value;
+                total+=value;
+            }
+            if (total<1 || total>1000000) return false;
+            Watts=(double)total;
+            BranchWatts=parts.Length==2 ? watts : null;
+            return true;
+        }
         public int MinimumSeconds, ReferenceSeconds;
         public bool UntilLow;
         public bool Confirmed;

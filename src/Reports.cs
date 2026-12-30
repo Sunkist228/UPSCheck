@@ -78,7 +78,7 @@ namespace UpsCheck
                 var test=run.Bench;
                 row("Управление",test.Driver+" · место "+test.Station);
                 row("Критерий",test.Method);
-                row("Ввод оператора",Format.Num(test.Watts,"Вт"));
+                row("Ввод оператора",test.EnteredPower);
                 row("Разряд до критерия",Format.Time(test.Seconds));
                 row("Энергия за замер",test.Energy);
                 row("Сеть восстановлена",Format.Yes(test.Restored));
@@ -183,7 +183,7 @@ namespace UpsCheck
         public static string Csv(Run run)
         {
             var text = new StringBuilder("Время;Прошло с;Режим;Вход В;Выход В;Заряд %;АКБ В;Нагрузка %;Мощность Вт;Прогноз с;Вход Гц;Выход Гц;Температура C;Сеть;Зарядка;Разряд;Низкий заряд;Замена;Нет АКБ;Перегрузка;Перегрев;Сбой;Отключение;Вне диапазона;Самотест;Ошибка опроса;");
-            text.AppendLine("Вход ном В;Выход ном В;Выход ном Гц;Номинал Вт;Номинал ВА;Полная ВА;Выход А;Порог нижний В;Порог верхний В;Номинал АКБ В;Циклы;Погрешность заряда %;Проектная ёмкость;Полная ёмкость;Доля ёмкости %;Единица ёмкости;Потеря связи;AVR вверх;AVR вниз;Полная зарядка;Другая тревога;Байпас;Резервный драйвер;Надёжный опрос;Место;Ввод оператора Вт;Выдержка с;Эталон с;Внешний прибор Вт;Внешний прибор В");
+            text.AppendLine("Вход ном В;Выход ном В;Выход ном Гц;Номинал Вт;Номинал ВА;Полная ВА;Выход А;Порог нижний В;Порог верхний В;Номинал АКБ В;Циклы;Погрешность заряда %;Проектная ёмкость;Полная ёмкость;Доля ёмкости %;Единица ёмкости;Потеря связи;AVR вверх;AVR вниз;Полная зарядка;Другая тревога;Байпас;Резервный драйвер;Надёжный опрос;Место;Ввод оператора Вт;Выдержка с;Эталон с;Внешний прибор Вт;Внешний прибор В;Ввод 1 Вт;Ввод 2 Вт");
             foreach (var s in run.Data)
             {
                 var values = new List<string> {run.Started.AddSeconds(s.At).ToString("dd.MM.yyyy HH:mm:ss.fff"),
@@ -202,11 +202,12 @@ namespace UpsCheck
                     .Select(x=>x.HasValue ? (x.Value ? "1" : "0") : ""));
                 var t=run.Bench;
                 values.Add(t==null?"":t.Station.ToString());
-                values.Add(t==null?"":Format.Num(t.Watts));
+                values.Add(t==null?"":LoadTrial.PowerText(t.Watts));
                 values.Add(t==null || t.UntilLow?"":t.MinimumSeconds.ToString());
                 values.Add(t==null || t.ReferenceSeconds<=0?"":t.ReferenceSeconds.ToString());
                 values.Add(s.MeterWatts.HasValue?Format.Num(s.MeterWatts):"");
                 values.Add(s.MeterOutput.HasValue?Format.Num(s.MeterOutput):"");
+                for(int i=0;i<2;i++) values.Add(t!=null && t.SplitLoad ? LoadTrial.PowerText(t.BranchWatts[i]) : "");
                 text.AppendLine(string.Join(";",values));
             }
             return text.ToString();
