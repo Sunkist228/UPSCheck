@@ -64,8 +64,13 @@ partial class Tests
         slot.Run=Example();
         board.Draw();
         Check(board.Get<Button>("Label").IsEnabled,"print on completed run");
+        Check(!board.Get<Button>("StartTest").IsEnabled,"no self test from demo");
+        board.Get<RadioButton>("DetailedMode").IsChecked=true;
+        Check(slot.Selection==Mode.Detailed && slot.Run.Mode==Mode.Auto,"detailed mode selection independent");
+        board.Get<RadioButton>("AutoMode").IsChecked=true;
         LabelTests(board,slot.Run);
         Render(board,"Demo");
+        Snapshot(Dashboard.Overview(slot.Run,Verdict.Analyze(slot.Run)),"Overview",775,560);
         board.Get<RadioButton>("GraphPct").IsChecked=true;
         board.Draw();
         Render(board,"Percent",965,603);
@@ -93,6 +98,10 @@ partial class Tests
         board.Get<TextBox>("Search").Text="none-at-all";
         Check(board.Get<DataGrid>("Records").Items.Count==0,"history search");
         Check(!board.Get<Button>("HistoryLabels").IsEnabled,"no selection, no print");
+        var sync=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        try { FlowTests(); }
+        finally { System.Threading.SynchronizationContext.SetSynchronizationContext(sync); }
         app.Shutdown();
     }
 
@@ -108,12 +117,18 @@ partial class Tests
         slot.Run=latest.Run;
         slot.Record=latest;
         slot.Info=latest.Run.Device;
+        if (latest.Run.Mode==Mode.Detailed) board.Get<RadioButton>("DetailedMode").IsChecked=true;
         board.Get<TextBox>("TagBox").Text=latest.Run.Tag;
         board.Get<CheckBox>("AutoStart").IsChecked=true;
         board.Get<Button>("AddSource").IsEnabled=true;
         board.Get<Button>("Refresh").IsEnabled=true;
         board.Draw();
         Render(board,"UPSCheck");
+        Snapshot(Dashboard.Overview(slot.Run,Verdict.Analyze(slot.Run)),"Status",775,565);
+        File.WriteAllText("artifacts/UPSCheck-report.txt",Report.Text(slot.Run,archive.Previous(slot.Run)),Encoding.UTF8);
+        File.WriteAllText("artifacts/UPSCheck-data.csv",Report.Csv(slot.Run),Encoding.UTF8);
+        using (var file=File.Create("artifacts/UPSCheck-report.pdf"))
+            new ReportBook(new[]{slot.Run},archive.Previous).Pdf(file);
         SampleLabels(board,latest.Run);
         app.Shutdown();
         return 0;
@@ -129,9 +144,11 @@ partial class Tests
             if (args.Contains("--verify-github")) return VerifyRelease(true);
             UpdateTests();
             if (args.Contains("--live-ui")) return LiveUI();
+            if (args.Contains("--live-flow")) return LiveUI(true);
             if (args.Length==2 && args[0]=="--preview") return Preview(args[1]);
             Protocols();
             Scenarios();
+            DiagnosticTests();
             SheetTests();
             Directory.CreateDirectory("artifacts");
             var directory="artifacts/test-"+Guid.NewGuid().ToString("N");

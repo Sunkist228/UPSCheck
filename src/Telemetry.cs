@@ -10,6 +10,18 @@ namespace UpsCheck
         public double At;
         public double? Input, Output, Battery, Charge, Load, Runtime, Power, Temp, Hertz, OutHertz;
         public double? RatedPower, RatedBattery, RatedInput, Cycles;
+        public double? RatedOutput, RatedOutHz, RatedVA, Apparent, OutAmps, TransferLow, TransferHigh;
+        public double? DesignCapacity, FullCapacity, ChargeError;
+        public string CapacityUnit;
+        public double? CapacityRatio
+        {
+            get
+            {
+                if ((CapacityUnit!="мА·ч" && CapacityUnit!="мВт·ч") || !(DesignCapacity>100) ||
+                    !(FullCapacity>0) || FullCapacity>DesignCapacity*1.3) return null;
+                return 100*FullCapacity/DesignCapacity;
+            }
+        }
         public int? Test;
         public bool? AC, Charging, Discharging, Low, Replace, Overload, Hot, Fault, Missing, Shutdown,
             OutOfRange, Lost, Boost, Buck, Full, OtherAlarm, Bypass;
@@ -25,7 +37,8 @@ namespace UpsCheck
             get { return Low.HasValue || Replace.HasValue || Overload.HasValue || Fault.HasValue ||
                 Hot.HasValue || Missing.HasValue || Shutdown.HasValue || OutOfRange.HasValue; }
         }
-        public bool OnBattery { get { return Discharging == true && AC != true; } }
+        public bool Reliable {get {return Live && Lost!=true && string.IsNullOrEmpty(Error);}}
+        public bool OnBattery { get { return Discharging == true && AC != true && Charging != true && Missing != true; } }
         public bool Mains { get { return AC == true && Discharging != true; } }
         public string Source
         {
@@ -74,10 +87,11 @@ namespace UpsCheck
     {
         // USB-IF HID Power Devices, tables 1–3. Read only the measurement and status reports.
         static readonly HashSet<int> wanted = new HashSet<int> {
-            0x8430,0x8432,0x8434,0x8435,0x8436,0x8440,0x8444,0x8458,0x8462,0x8463,
+            0x8430,0x8431,0x8432,0x8433,0x8434,0x8435,0x8436,0x8440,0x8442,0x8443,0x8444,
+            0x8453,0x8454,0x8458,0x8462,0x8463,
             0x8464,0x8465,0x8466,0x8467,0x8468,0x8469,0x846e,0x846f,0x8473,
             0x852c,0x8542,0x8543,0x8544,0x8545,0x8546,0x8547,0x854b,0x8564,0x8566,
-            0x8567,0x8568,0x856b,0x85d0,0x85d1,0x85d5
+            0x8563,0x8567,0x8568,0x856b,0x8583,0x85d0,0x85d1,0x85d5
         };
 
         public static Sample Poll(Hid hid) { return Decode(hid.Read(f => wanted.Contains(f.Code))); }
@@ -154,6 +168,19 @@ namespace UpsCheck
                     return Range(remaining,0,100);
                 return full > 0 ? Range(remaining * 100.0 / full,0,100) : null;
             }
+            public void Capacity(Sample sample)
+            {
+                var f=Find(0x8567,0x24,0x12,0x10);
+                if(f==null) return;
+                int group=f.Group;
+                var design=Find(0x8583,group);
+                var mode=Value(0x852c,group);
+                if (design==null || (mode!=0 && mode!=1) || f.Cap.Unit!=design.Cap.Unit ||
+                    f.Cap.Exponent!=design.Cap.Exponent || f.Cap.Unit!=0 || f.Cap.Exponent!=0) return;
+                sample.FullCapacity=Range(Value(0x8567,group),1,100000000);
+                sample.DesignCapacity=Range(Value(0x8583,group),1,100000000);
+                sample.CapacityUnit=mode==0 ? "мА·ч" : "мВт·ч";
+            }
         }
 
         internal static Sample Decode(Frame frame)
@@ -166,12 +193,16 @@ namespace UpsCheck
             // Unqualified PowerSummary voltage on non-conforming models can be mains voltage.
             if (!nominal.HasValue && volts > 96 && r.Find(0x8430,battery,system)==null) volts = null;
             double? kelvin = r.Value(0x8436);
-            return new Sample {
+            var sample=new Sample {
                 Input=Range(r.Value(0x8430,input),0,600), Output=Range(r.Value(0x8430,output),0,600),
                 Battery=volts, RatedBattery=nominal, RatedInput=Range(r.Value(0x8440,input),50,600),
                 Load=Range(r.Value(0x8435,output,summary) ?? r.Value(0x8435),0,200),
                 Power=Range(r.Value(0x8434,output,summary),0,1000000),
                 RatedPower=Range(r.Value(0x8444,output,summary) ?? r.Value(0x8444),1,1000000),
+                RatedOutput=Range(r.Value(0x8440,output),50,600), RatedOutHz=Range(r.Value(0x8442,output),40,400),
+                Apparent=Range(r.Value(0x8433,output,summary),0,1000000),RatedVA=Range(r.Value(0x8443,output,summary),1,1000000),
+                TransferLow=Range(r.Value(0x8453,input,output),30,600),TransferHigh=Range(r.Value(0x8454,input,output),50,650),
+                OutAmps=Range(r.Value(0x8431,output),0,10000),ChargeError=Range(r.Value(0x8563),0,100),
                 Charge=r.Charge(), Runtime=Range(r.Value(0x8568),0,604800),
                 Hertz=Range(r.Value(0x8432,input),0,500), OutHertz=Range(r.Value(0x8432,output),0,500),
                 Cycles=Range(r.Value(0x856b),0,65534), Temp=Range(kelvin-273.15,-50,125),
@@ -184,6 +215,8 @@ namespace UpsCheck
                 Lost=r.Bit(true,0x8473), Boost=r.Bit(true,0x846e), Buck=r.Bit(true,0x846f),
                 Error=string.Join(" · ",frame.Errors.Distinct().Take(3))
             };
+            r.Capacity(sample);
+            return sample;
         }
     }
 }

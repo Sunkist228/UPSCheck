@@ -25,17 +25,24 @@ namespace UpsCheck
         }
         void Filter()
         {
+            ListLots();
             var grid=Get<DataGrid>("Records");
             var previous=grid.SelectedItems.Cast<Record>().ToList();
             string q=Get<TextBox>("Search").Text.Trim();
-            var shown=archive.Items.Where(x=>(x.Model+" "+x.Number+" "+x.Run.Device.Serial+" "+x.Run.Device.Usb).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
-                .OrderByDescending(x=>x.Run.Started).ToList();
+            var matches=archive.Items.Where(x=>(lotFilter=="" || x.Run.LotId==lotFilter) &&
+                (x.Model+" "+x.Number+" "+x.Run.Device.Serial+" "+x.Run.Device.Usb+" "+x.Run.LotName+" "+x.Piece)
+                    .IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0);
+            var shown=(lotFilter=="" ? matches.OrderByDescending(x=>x.Run.Started) : matches.OrderBy(x=>x.Run.LotNumber)).ToList();
             grid.ItemsSource=shown;
             foreach (var item in previous.Intersect(shown)) grid.SelectedItems.Add(item);
             if (grid.SelectedItems.Count==0 && shown.Count>0) grid.SelectedIndex=0;
             Text("HistoryCaption","История"+(archive.Items.Count>0?"   "+archive.Items.Count:""));
             Visible("NoRecords",shown.Count==0);
-            Text("NoRecords",q.Length>0?"Совпадений нет":demo ? "Демонстрационные проверки не сохраняются" : "Проверок пока нет");
+            Text("NoRecords",q.Length>0?"Совпадений нет":demo ? "Демонстрационные проверки не сохраняются" :
+                flow!=null ? "Результаты появятся после завершения проверки ИБП" : "Проверок пока нет");
+            Button("SelectAll").IsEnabled=shown.Count>0;
+            Button("AllReady").IsEnabled=shown.Any(x=>x.Run.End==End.Complete);
+            FlowState();
             HistoryButtons();
         }
         void HistoryButtons()
@@ -45,9 +52,11 @@ namespace UpsCheck
             Button("HistoryResult").IsEnabled=n==1;
             Button("HistoryFolder").IsEnabled=n==1;
             Button("HistoryLabels").IsEnabled=n>0;
+            Button("HistoryPrint").IsEnabled=n>0;
+            Button("HistoryPrint").Content=n>1 ? "Печать отчётов · "+n : "Печать отчёта…";
             Button("HistoryLabels").Content=n>1 ? "Печать ярлыков · "+n : "Печать ярлыка";
             Text("HistoryCount","Выбрано "+n+" из "+grid.Items.Count+
-                (archive.Skipped>0 ? "   Не прочитано · "+archive.Skipped : "    Ctrl или Shift для выбора нескольких"));
+                (archive.Skipped>0 ? "   Не прочитано · "+archive.Skipped : "    ·    Ctrl или Shift"));
         }
         void OpenFolder()
         {
@@ -108,6 +117,7 @@ namespace UpsCheck
                 try {Clipboard.SetText(content);} catch (Exception ex) {Error(ex.Message);}
             }));
             if (record!=null) buttons.Children.Add(Command("Папка с CSV",()=>Open(record.Folder)));
+            if (run.End!=End.Running) buttons.Children.Add(Command("Печать отчёта…",()=>ShowPrint(w,new[]{run})));
             if (run.End!=End.Running) buttons.Children.Add(Command("Ярлык…",()=>ShowLabels(w,new[]{run})));
             buttons.Children.Add(Command("Сохранить как…",()=>{
                 var save=new Microsoft.Win32.SaveFileDialog{FileName="UPSCheck-"+run.Started.ToString("yyyyMMdd-HHmmss"),DefaultExt=".txt",
@@ -117,11 +127,69 @@ namespace UpsCheck
                     catch (Exception ex) {Error(ex.Message);}
             }));
             buttons.Children.Add(Command("Готово",()=>w.Close(),true));
-            panel.Children.Add(new TextBox {Text=content,IsReadOnly=true,BorderBrush=Chart.Color("D9E3F1"),Padding=new Thickness(17),
+            var pages=new TabControl {BorderBrush=Chart.Color("D9E3F1"),Padding=new Thickness(0),Background=Brushes.White};
+            pages.Items.Add(new TabItem {Header="Состояние",Padding=new Thickness(16,6,16,6),Content=Overview(run,v)});
+            pages.Items.Add(new TabItem {Header="Полный отчёт",Padding=new Thickness(16,6,16,6),Content=new TextBox {Text=content,
+                IsReadOnly=true,BorderThickness=new Thickness(0),Padding=new Thickness(17),
                 VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
-                TextWrapping=TextWrapping.Wrap,Foreground=Chart.Color("1D3453"),FontFamily=new FontFamily("Consolas"),FontSize=15});
+                TextWrapping=TextWrapping.Wrap,Foreground=Chart.Color("1D3453"),FontFamily=new FontFamily("Consolas"),FontSize=15}});
+            panel.Children.Add(pages);
             w.Content=panel;
             w.ShowDialog();
+        }
+
+        internal static ScrollViewer Overview(Run run,Verdict v)
+        {
+            var e=v.Evidence;
+            var s=run.Last;
+            var b=v.Battery;
+            var stack=new StackPanel {Margin=new Thickness(18,15,18,14)};
+            var callout=Line(v.Advice,14,true);
+            callout.Margin=new Thickness(13,10,13,10);
+            callout.Foreground=Accent(v.Level);
+            stack.Children.Add(new Border {Background=Tint(v.Level),CornerRadius=new CornerRadius(8),Child=callout});
+            Action<string,string,string> metric=(name,value,note)=>{
+                var row=new DockPanel {Margin=new Thickness(8,9,8,9)};
+                var label=Line(name,14,true);
+                label.Width=154;
+                label.Margin=new Thickness(0);
+                row.Children.Add(label);
+                var detail=new StackPanel();
+                var main=Line(value,14,true);
+                main.Margin=new Thickness(0,0,0,2);
+                var sub=Line(note,13);
+                sub.Margin=new Thickness(0);
+                detail.Children.Add(main);
+                detail.Children.Add(sub);
+                row.Children.Add(detail);
+                stack.Children.Add(row);
+                stack.Children.Add(new Border {Height=1,Background=Chart.Color("E5EBF4")});
+            };
+            metric("Вход",s.Source+"   ·   "+Format.Num(e.MedianInput,"В"),
+                "Диапазон "+Format.Range(run,x=>x.Input,"В")+"   ·   Пороги ИБП "+Format.Num(s.TransferLow,"В")+" / "+Format.Num(s.TransferHigh,"В"));
+            metric("Выход",e.Output,"Диапазон "+Format.Range(run,x=>x.Output,"В")+"   ·   Частота "+Format.Range(run,x=>x.OutHertz,"Гц")+
+                "   ·   Номинал "+Format.Num(s.RatedOutput,"В"));
+            metric("Нагрузка",Format.Range(run,x=>x.Load,"%")+"   ·   "+Format.Range(run,x=>x.Power,"Вт"),
+                "Номинал "+Format.Num(s.RatedPower,"Вт")+"   ·   "+Format.Num(s.RatedVA,"В·А")+
+                (e.MeanLoad<15 ? "   ·   На малой нагрузке точность ограничена" : ""));
+            metric("Аккумулятор",e.Battery,e.Capacity+"   ·   Циклы "+Format.Num(s.Cycles));
+            metric("Самотест",e.SelfTest,run.TestSent ? "Передан запрос короткого теста." :
+                run.TestRequested ? "Нет подтверждения отправки." : "UPSCheck считывал состояние из памяти ИБП.");
+            metric("Автономность",e.Autonomy+(b.WattHours.HasValue?"   ·   "+Evidence.Decimal(b.WattHours,"Вт·ч"):""),
+                b.Seconds>0 ? e.Conditions : "Прогноз ИБП "+Format.Time(s.Runtime)+". Для замера нужен разряд под нагрузкой.");
+            metric("Связь",e.Link+"   ·   Сигналы тревог "+e.AlarmChannels+" из 8",
+                "Наибольший интервал "+Evidence.Decimal(e.LongestGap,"с")+"   ·   Группы показаний "+v.Coverage);
+            var hints=Line("Ограничения и замечания",15,true);
+            hints.Margin=new Thickness(8,13,8,7);
+            stack.Children.Add(hints);
+            foreach (var note in v.Notes.Where(x=>x!=v.Advice))
+            {
+                var item=Line("•  "+note,13);
+                item.Margin=new Thickness(8,0,8,5);
+                stack.Children.Add(item);
+            }
+            stack.Children.Add(Line("Прочерк означает, что показатель недоступен. Диапазоны и медианы учитывают только опросы без ошибок.",13));
+            return new ScrollViewer {Content=stack,Background=Brushes.White,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         }
 
         void Connect()

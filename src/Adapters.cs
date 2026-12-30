@@ -173,6 +173,10 @@ namespace UpsCheck
                 Battery=Number(vars,"battery.voltage",700), RatedBattery=Number(vars,"battery.voltage.nominal",700),
                 Cycles=Number(vars,"battery.cycles",1000000), Load=Number(vars,"ups.load",250),
                 Power=Number(vars,"ups.realpower",1000000), RatedPower=Number(vars,"ups.realpower.nominal",1000000),
+                RatedOutput=Number(vars,"output.voltage.nominal",600,50),RatedOutHz=Number(vars,"output.frequency.nominal",400,40),
+                OutAmps=Number(vars,"output.current",10000),Apparent=Number(vars,"ups.power",1000000),
+                RatedVA=Number(vars,"ups.power.nominal",1000000,1),TransferLow=Number(vars,"input.transfer.low",600,30),
+                TransferHigh=Number(vars,"input.transfer.high",650,50),
                 Temp=Number(vars,"ups.temperature",150,-50), Input=Number(vars,"input.voltage",600),
                 Output=Number(vars,"output.voltage",600), RatedInput=Number(vars,"input.voltage.nominal",600),
                 Hertz=Number(vars,"input.frequency",500), OutHertz=Number(vars,"output.frequency",500)

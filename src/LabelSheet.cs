@@ -22,17 +22,20 @@ namespace UpsCheck
         public static readonly LabelSize[] Options={new LabelSize(58,40),new LabelSize(40,30),new LabelSize(50,30),new LabelSize(70,45)};
     }
 
-    internal sealed class LabelSheet
+    internal sealed class LabelSheet : PrintLayout
     {
         public readonly LabelSize Size;
         public readonly LabelCard[] Cards;
         public readonly bool Roll;
-        public readonly int Offset,Copies;
-        public int PageWidth {get {return Roll ? Size.Width : 210;}}
-        public int PageHeight {get {return Roll ? Size.Height : 297;}}
+        public readonly int Offset;
+        public override int PageWidth {get {return Roll ? Size.Width : 210;}}
+        public override int PageHeight {get {return Roll ? Size.Height : 297;}}
         public int PerPage {get {return Roll ? 1 : Size.Capacity;}}
         public int Count {get {return Cards.Length*Copies;}}
-        public int Pages {get {return (Count+Offset+PerPage-1)/PerPage;}}
+        public override int Pages {get {return (Count+Offset+PerPage-1)/PerPage;}}
+        protected override string Title {get {return "UPSCheck · ярлыки ("+Count+")";}}
+        protected override int Images {get {return Cards.Length;}}
+        public override Bitmap Render(int i) {return Cards[i].Image(Size,!Roll);}
 
         public LabelSheet(LabelCard[] cards,LabelSize size,bool roll,int offset,int copies)
         {
@@ -45,14 +48,14 @@ namespace UpsCheck
                 throw new ArgumentException("Проверьте количество ярлыков и начальную позицию.");
         }
 
-        public RectangleF Slot(int i)
+        public override RectangleF Slot(int i)
         {
             if (Roll) return new RectangleF(0,0,Size.Width,Size.Height);
             int k=(i+Offset)%PerPage,cols=Size.Columns;
             return new RectangleF((PageWidth-cols*Size.Width)/2f+k%cols*Size.Width,
                 (PageHeight-(PerPage/cols)*Size.Height)/2f+k/cols*Size.Height,Size.Width,Size.Height);
         }
-        public IEnumerable<int> OnPage(int page)
+        public override IEnumerable<int> OnPage(int page)
         {
             int from=page*PerPage-Offset;
             for (int i=Math.Max(0,from);i<Math.Min(Count,from+PerPage);i++) yield return i;
@@ -69,29 +72,44 @@ namespace UpsCheck
             return true;
         }
 
+        protected override void Validate(PageSettings p)
+        {
+            if (!Fits(p.Bounds.Width*.254f,p.Bounds.Height*.254f,Area(p)))
+                throw new InvalidOperationException("Проверьте формат бумаги, ориентацию и поля в свойствах принтера. Нужен формат "+
+                    (Roll ? Size.ToString() : "A4, книжная ориентация")+". Ярлыки должны помещаться без обрезки.");
+        }
+    }
+
+    internal abstract class PrintLayout
+    {
+        public int Copies {get; protected set;}
+        public virtual int PageWidth {get {return 210;}}
+        public virtual int PageHeight {get {return 297;}}
+        public abstract int Pages {get;}
+        protected abstract string Title {get;}
+        protected abstract int Images {get;}
+        protected abstract void Validate(PageSettings p);
+        public abstract Bitmap Render(int i);
+        public abstract RectangleF Slot(int i);
+        public abstract IEnumerable<int> OnPage(int page);
+
         sealed class Parent : Forms.IWin32Window
         {
             public IntPtr Handle {get; private set;}
             public Parent(System.Windows.Window window) {Handle=new WindowInteropHelper(window).Handle;}
         }
 
-        static RectangleF Area(PageSettings p)
+        protected static RectangleF Area(PageSettings p)
         {
             var a=p.PrintableArea;
             return new RectangleF(a.X*.254f,a.Y*.254f,a.Width*.254f,a.Height*.254f);
-        }
-        void Validate(PageSettings p)
-        {
-            if (!Fits(p.Bounds.Width*.254f,p.Bounds.Height*.254f,Area(p)))
-                throw new InvalidOperationException("Проверьте формат бумаги, ориентацию и поля в свойствах принтера. Нужен формат "+
-                    (Roll ? Size.ToString() : "A4, книжная ориентация")+". Ярлыки должны помещаться без обрезки.");
         }
         public bool Print(System.Windows.Window owner)
         {
             using (var doc=new PrintDocument())
             using (var dialog=new Forms.PrintDialog())
             {
-                doc.DocumentName="UPSCheck · ярлыки ("+Count+")";
+                doc.DocumentName=Title;
                 doc.OriginAtMargins=false;
                 dialog.Document=doc;
                 dialog.UseEXDialog=true;
@@ -110,7 +128,7 @@ namespace UpsCheck
                     {
                         var rect=Slot(i);
                         rect.Offset(-area.X,-area.Y);
-                        using(var image=Cards[i/Copies].Image(Size,!Roll)) e.Graphics.DrawImage(image,rect);
+                        using(var image=Render(i/Copies)) e.Graphics.DrawImage(image,rect);
                     }
                     e.HasMorePages=++page<Pages;
                 };
@@ -131,11 +149,11 @@ namespace UpsCheck
                 for(int pos=8;pos+12<=b.Length;)
                 {
                     int n=(b[pos]<<24)|(b[pos+1]<<16)|(b[pos+2]<<8)|b[pos+3];
-                    if(n<0 || n>b.Length-pos-12) throw new InvalidDataException("Ошибка кодирования ярлыка.");
+                    if(n<0 || n>b.Length-pos-12) throw new InvalidDataException("Ошибка кодирования страницы.");
                     if(Encoding.ASCII.GetString(b,pos+4,4)=="IDAT") result.Write(b,pos+8,n);
                     pos+=12+n;
                 }
-                if(result.Length==0) throw new InvalidDataException("Пустое изображение ярлыка.");
+                if(result.Length==0) throw new InvalidDataException("Пустое изображение страницы.");
                 return result.ToArray();
             }
         }
@@ -170,8 +188,8 @@ namespace UpsCheck
                 begin();
                 write("<< /Length "+content.Length+" >>\nstream\n"+content+"endstream\nendobj\n");
             }
-            foreach (var card in Cards)
-            using (var image=card.Image(Size,!Roll))
+            for (int i=0;i<Images;i++)
+            using (var image=Render(i))
             {
                 byte[] pixels=CompressedPixels(image);
                 begin();

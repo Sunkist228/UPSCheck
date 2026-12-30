@@ -28,7 +28,7 @@
     <Style TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#465A79"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="Body" Padding="13,0" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+        <Border x:Name="Body" Padding="9,0" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
           <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
@@ -103,7 +103,7 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel>
               <ComboBox Name="Selector" Height="34" Padding="8,5" ToolTip="Выбрать ИБП" Visibility="Collapsed" DisplayMemberPath="Display"/>
-              <Viewbox Height="155" Margin="10,8,10,5">
+              <Viewbox Height="135" Margin="10,2,10,3">
                 <Canvas Name="Tower" Width="208" Height="163">
                   <Ellipse Width="196" Height="31" Canvas.Top="129" Canvas.Left="6"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#425C779F"/><GradientStop Offset="1" Color="#005C779F"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
                   <Path Fill="#26344D" Data="M37,119 L90,141 165,119 165,128 90,151 37,128Z"/>
@@ -129,13 +129,13 @@
               <TextBlock Name="DeviceName" Text="Ожидание ИБП" TextAlignment="Center" FontWeight="SemiBold" FontSize="19" TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis"/>
               <TextBlock Name="UsbCode" Style="{StaticResource Label}" Text="USB HID" TextAlignment="Center" Margin="0,6,0,19"/>
               <Border Height="1" Background="{StaticResource Line}"/>
-              <Grid Margin="0,13">
+              <Grid Margin="0,9">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="34"/><RowDefinition Height="34"/><RowDefinition Height="34"/></Grid.RowDefinitions>
                 <TextBlock Style="{StaticResource Label}" Text="Серийный №"/><TextBlock Name="Serial" Grid.Column="1" Margin="7,0,0,0" Style="{StaticResource Value}"/>
                 <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Мощность"/><TextBlock Grid.Row="1" Name="Rated" Grid.Column="1" Style="{StaticResource Value}"/>
                 <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Батарея"/><TextBlock Grid.Row="2" Name="BatteryVoltage" Grid.Column="1" Style="{StaticResource Value}"/>
-                <TextBlock Grid.Row="3" Style="{StaticResource Label}" Text="Самотест"/><TextBlock Grid.Row="3" Name="SelfTest" Grid.Column="1" Style="{StaticResource Value}" ToolTip="Результат из памяти устройства. UPSCheck не запускает самотест."/>
+                <TextBlock Grid.Row="3" Style="{StaticResource Label}" Text="Самотест"/><TextBlock Grid.Row="3" Name="SelfTest" Grid.Column="1" Style="{StaticResource Value}" ToolTip="Состояние из памяти ИБП"/>
               </Grid>
               <Border Height="1" Background="{StaticResource Line}"/>
               <TextBlock Style="{StaticResource Label}" Text="Инвентарный номер" Margin="0,17,0,7"/>
@@ -150,13 +150,14 @@
               </Button>
             </StackPanel>
             <StackPanel Grid.Row="2">
-              <CheckBox Name="AutoStart" IsChecked="True" Cursor="Hand" VerticalContentAlignment="Center" FontSize="13" Foreground="{StaticResource Ink}" Margin="0,4,0,15">Проверять при подключении</CheckBox>
-              <Border Background="#EEF6F6" CornerRadius="9" Padding="12,10">
+              <Button Name="FlowButton" Content="Начать поток…" ToolTip="Проверять партию ИБП с нумерацией и печатью ярлыков" Padding="6,7" Margin="0,0,0,9" Foreground="{StaticResource Blue}"/>
+              <CheckBox Name="AutoStart" IsChecked="True" Cursor="Hand" VerticalContentAlignment="Center" FontSize="13" Foreground="{StaticResource Ink}" Margin="0,4,0,12">Проверять при подключении</CheckBox>
+              <Button Name="StartTest" IsEnabled="False" ToolTipService.ShowOnDisabled="True" Padding="8,8">
                 <StackPanel Orientation="Horizontal">
-                  <Path Stroke="#107B6C" StrokeLineJoin="Round" StrokeThickness="1.5" VerticalAlignment="Center" Data="M8,1 L15,4 15,10 Q15,15 8,19 Q1,15 1,10 L1,4Z M5,9 L8,12 12,7" Margin="0,0,10,0"/>
-                  <TextBlock Foreground="#11695D" FontWeight="SemiBold" Text="Только чтение" VerticalAlignment="Center"/>
+                  <Path Stroke="#455E80" StrokeLineJoin="Round" StrokeThickness="1.5" VerticalAlignment="Center" Data="M8,1 L15,4 15,10 Q15,15 8,19 Q1,15 1,10 L1,4Z M5,9 L8,12 12,7" Margin="0,0,9,0"/>
+                  <TextBlock FontWeight="SemiBold" Text="Самотест ИБП…" VerticalAlignment="Center"/>
                 </StackPanel>
-              </Border>
+              </Button>
             </StackPanel>
           </Grid>
         </ScrollViewer>
@@ -169,14 +170,15 @@
               <StackPanel Name="Modes" Orientation="Horizontal">
                 <RadioButton Name="AutoMode" ToolTip="30 секунд. При изменениях и сбоях опрос продлится до 90 секунд." IsChecked="True" Content="Авто"/>
                 <RadioButton Name="QuickMode" ToolTip="Проверка доступных показаний за 10 секунд" Content="Быстрая"/>
+                <RadioButton Name="DetailedMode" ToolTip="5 минут. Контроль сети, нагрузки, АКБ, тревог и пропусков связи." Content="Подробная"/>
                 <RadioButton Name="BatteryMode" ToolTip="До 30 минут. Запись перехода на батарею и обратно без управления ИБП." Content="Автономность"/>
               </StackPanel>
             </Border>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-              <Button Name="OpenResult" Margin="6,0,9,0" IsEnabled="False">
+              <Button Name="OpenResult" Margin="6,0,9,0" Padding="11,8" IsEnabled="False" ToolTip="Состояние по узлам, измерения и выводы">
                 <StackPanel Orientation="Horizontal"><Path Stroke="#3E5376" StrokeThickness="1.5" Data="M1,1 H10 L15,6 V18 H1 Z M10,1 V6 H15 M4,10 H12 M4,14 H10" VerticalAlignment="Center" Margin="0,0,9,0"/><TextBlock Text="Отчёт"/></StackPanel>
               </Button>
-              <Button Name="Action" Background="{StaticResource Blue}" Foreground="White" Width="145" BorderBrush="Transparent" IsEnabled="False" Content="Начать"/>
+              <Button Name="Action" Background="{StaticResource Blue}" Foreground="White" Width="125" BorderBrush="Transparent" IsEnabled="False" Content="Начать"/>
             </StackPanel>
           </DockPanel>
           <Border Style="{StaticResource Card}" Grid.Row="1" Margin="0,15,0,0" Padding="21,14">
@@ -217,7 +219,7 @@
               <StackPanel Grid.Column="4" Margin="18,0,0,0">
                 <TextBlock Style="{StaticResource Label}" Text="Прогноз ИБП" ToolTip="Расчётное время при текущей нагрузке по данным ИБП"/>
                 <TextBlock Name="Runtime" Style="{StaticResource Figure}"/>
-                <TextBlock Style="{StaticResource Label}" Text="При этой нагрузке" FontSize="13" Margin="0,3,0,0"/>
+                <TextBlock Name="RuntimeNote" Style="{StaticResource Label}" Text="При этой нагрузке" FontSize="13" Margin="0,3,0,0"/>
               </StackPanel>
               <Border Grid.Column="5" Style="{StaticResource Divider}"/>
               <StackPanel Grid.Column="6" Margin="18,0,0,0">
@@ -265,7 +267,7 @@
               </StackPanel>
               <Border Grid.Column="3" Style="{StaticResource Divider}"/>
               <StackPanel Grid.Column="4" Margin="18,0,0,0" ToolTip="Заряд, режим питания, напряжение на входе и выходе, нагрузка, тревоги. Это доступность данных, а не здоровье батареи.">
-                <TextBlock Style="{StaticResource Label}" Text="Группы показаний" FontSize="13"/>
+                <TextBlock Style="{StaticResource Label}" Text="Доступно сигналов тревог" FontSize="13" ToolTip="Низкий заряд, замена, отсутствие АКБ, перегрузка, перегрев, сбой, отключение, выход за пределы"/>
                 <TextBlock Name="Coverage" Text="—" FontWeight="SemiBold" Margin="0,3,0,0"/>
               </StackPanel>
             </Grid>
@@ -274,31 +276,40 @@
       </ScrollViewer>
     </Grid>
     <Grid Name="History" Grid.Row="1" Visibility="Collapsed" Margin="24,20">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel Margin="0,0,0,16">
-        <TextBox Name="Search" DockPanel.Dock="Right" Width="260" Padding="9,7" BorderBrush="#CCD9EE" VerticalContentAlignment="Center"/>
-        <TextBlock Text="Поиск по модели или номеру" DockPanel.Dock="Right" Margin="0,0,10,0" Style="{StaticResource Label}"/>
+        <TextBox Name="Search" DockPanel.Dock="Right" Width="205" Padding="9,7" BorderBrush="#CCD9EE" VerticalContentAlignment="Center" ToolTip="Поиск по модели, партии, номеру в потоке, инвентарному или серийному номеру"/>
+        <TextBlock Text="Поиск" DockPanel.Dock="Right" Margin="0,0,10,0" Style="{StaticResource Label}"/>
+        <ComboBox Name="Lots" DisplayMemberPath="Title" DockPanel.Dock="Right" Margin="15,0,24,0" Width="280" Padding="8,4" VerticalContentAlignment="Center" ToolTip="Показывать все проверки или одну партию"/>
         <TextBlock Text="История проверок" FontWeight="SemiBold" FontSize="22"/>
       </DockPanel>
-      <DataGrid Name="Records" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" CanUserReorderColumns="False" CanUserResizeRows="False" RowHeight="43" ColumnHeaderHeight="38" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource Line}" Background="White" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Line}" SelectionMode="Extended" SelectionUnit="FullRow" MinColumnWidth="85">
+      <DockPanel Grid.Row="1" Margin="0,0,0,12">
+        <Button Name="HistoryFlow" Content="Начать поток…" DockPanel.Dock="Left" Margin="0,0,14,0"/>
+        <Button Name="AllReady" Content="Выбрать завершённые" DockPanel.Dock="Right" ToolTip="Выбрать все завершённые из видимых проверок, включая ИБП с тревогами"/>
+        <Button Name="SelectAll" Content="Выбрать все" DockPanel.Dock="Right" Margin="0,0,8,0"/>
+        <TextBlock Name="LotStatus" Style="{StaticResource Label}" Margin="0,0,10,0"/>
+      </DockPanel>
+      <DataGrid Name="Records" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" CanUserReorderColumns="False" CanUserResizeRows="False" RowHeight="43" ColumnHeaderHeight="38" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource Line}" Background="White" Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Line}" SelectionMode="Extended" SelectionUnit="FullRow" MinColumnWidth="63">
         <DataGrid.Resources>
           <Style TargetType="DataGridColumnHeader"><Setter Property="Background" Value="#E6EDF8"/><Setter Property="Padding" Value="10,0"/><Setter Property="Foreground" Value="#475D7F"/></Style>
           <Style x:Key="Entry" TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="10,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
         </DataGrid.Resources>
         <DataGrid.Columns>
+          <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="Поток" Binding="{Binding Piece}" Width="73" CanUserSort="False"/>
           <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="Дата и время" Binding="{Binding Date}" Width="172" CanUserSort="False"/>
           <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="ИБП" Binding="{Binding Model}" Width="1.25*"/>
           <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="Номер" Binding="{Binding Number}" Width="*"/>
-          <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="Режим" Binding="{Binding Mode}" Width="135"/>
+          <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="Режим" Binding="{Binding Mode}" Width="120"/>
           <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="Время" Binding="{Binding Duration}" Width="92"/>
           <DataGridTextColumn ElementStyle="{StaticResource Entry}" Header="Заключение" Binding="{Binding Result}" Width="1.35*"/>
         </DataGrid.Columns>
       </DataGrid>
-      <TextBlock Name="NoRecords" Grid.Row="1" Text="Проверок пока нет" HorizontalAlignment="Center" Style="{StaticResource Label}"/>
-      <DockPanel Grid.Row="2" Margin="0,14,0,0">
-        <Button Name="HistoryResult" DockPanel.Dock="Right" Content="Открыть отчёт" Foreground="White" Background="{StaticResource Blue}" Width="170"/>
+      <TextBlock Name="NoRecords" Grid.Row="2" Text="Проверок пока нет" HorizontalAlignment="Center" Style="{StaticResource Label}"/>
+      <DockPanel Grid.Row="3" Margin="0,14,0,0">
+        <Button Name="HistoryLabels" DockPanel.Dock="Right" Background="{StaticResource Blue}" Foreground="White" Content="Печать ярлыков"/>
+        <Button Name="HistoryPrint" DockPanel.Dock="Right" Margin="0,0,10,0" Foreground="{StaticResource Blue}" Content="Печать отчётов…"/>
+        <Button Name="HistoryResult" DockPanel.Dock="Right" Margin="0,0,10,0" Content="Открыть отчёт"/>
         <Button Name="HistoryFolder" DockPanel.Dock="Right" Margin="0,0,10,0" Content="Папка с CSV"/>
-        <Button Name="HistoryLabels" DockPanel.Dock="Right" Margin="0,0,10,0" Background="{StaticResource Tint}" Foreground="{StaticResource Blue}" Content="Печать ярлыков"/>
         <TextBlock Name="HistoryCount" Style="{StaticResource Label}"/>
       </DockPanel>
     </Grid>

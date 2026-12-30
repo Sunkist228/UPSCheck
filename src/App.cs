@@ -55,8 +55,9 @@ namespace UpsCheck
                 {
                     int output=Array.IndexOf(args,"--out");
                     string folder=output<0 ? Batch.DefaultDirectory : args[output+1];
-                    var task=Task.Run(()=>Batch.Check(folder,Array.IndexOf(args,"--quick")>=0 ? Mode.Quick : Mode.Auto,Array.IndexOf(args,"--nut")>=0));
-                    return task.Wait(TimeSpan.FromSeconds(150)) ? task.Result : 1;
+                    var mode=Array.IndexOf(args,"--quick")>=0 ? Mode.Quick : Array.IndexOf(args,"--detailed")>=0 ? Mode.Detailed : Mode.Auto;
+                    var task=Task.Run(()=>Batch.Check(folder,mode,Array.IndexOf(args,"--nut")>=0));
+                    return task.Wait(TimeSpan.FromSeconds(mode==Mode.Detailed ? 360 : 150)) ? task.Result : 1;
                 }
                 bool demo=Array.IndexOf(args,"--demo")>=0;
                 var app=new Application();

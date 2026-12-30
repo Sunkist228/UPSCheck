@@ -22,6 +22,9 @@ class Probe
                 Console.WriteLine("{0} -> {1}",f,frame.Values.ContainsKey(f) ? frame.Values[f].ToString() : "-");
             foreach (var error in frame.Errors) Console.WriteLine(error);
             var value = Telemetry.Decode(frame);
+            Console.WriteLine("Isolated Test report: "+ups.TestAvailable+", prerequisites: "+QuickTest.Block(value));
+            if (ups.TestAvailable && QuickTest.Block(value)=="")
+                Console.WriteLine("Local buffer only, NO WRITE: "+ups.PrepareQuickTest().Length+" bytes");
             Console.WriteLine("{0}: {1} {2}% {3} V, AC {4} -> {5} V, {6}% of {7} W, test={8}", value.Source, value.BatteryState,
                 value.Charge,value.Battery,value.Input,value.Output,value.Load,value.RatedPower,value.TestState);
         }

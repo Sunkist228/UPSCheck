@@ -30,7 +30,8 @@ namespace UpsCheck
         }
         public static string Range(Run r, Func<Sample,double?> pick, string unit)
         {
-            return Span(r.Data.Min(pick),r.Data.Max(pick),unit);
+            var clean=r.Data.Where(x=>x.Reliable);
+            return Span(clean.Min(pick),clean.Max(pick),unit);
         }
     }
 
@@ -48,33 +49,45 @@ namespace UpsCheck
 
         public static string Text(Run run, Run previous=null)
         {
+            var text=new StringBuilder();
+            Describe(run,previous, msg=>text.AppendLine(msg),
+                (key,value)=>text.AppendLine(key.PadRight(30)+value),
+                label=>{text.AppendLine();text.AppendLine(label);text.AppendLine(new string('─',57));});
+            return text.ToString();
+        }
+
+        internal static void Describe(Run run, Run previous,Action<string> line,Action<string,string> row,Action<string> title)
+        {
             var v = Verdict.Analyze(run);
             var s=run.Last;
             var b=v.Battery;
-            var text=new StringBuilder();
-            Action<string,string> row = (key,value)=>text.AppendLine(key.PadRight(30)+value);
-            Action<string> title = label => { text.AppendLine(); text.AppendLine(label); text.AppendLine(new string('─',57)); };
-            text.AppendLine("UPSCheck   /   Проверка ИБП" + (run.Demo ? "   /   ДЕМО" : ""));
-            text.AppendLine(run.Device.Caption);
+            var e=v.Evidence;
+            line("UPSCheck   /   Проверка ИБП" + (run.Demo ? "   /   ДЕМО" : ""));
+            line(run.Device.Caption);
             row("Дата и время",run.Started.ToString("dd.MM.yyyy HH:mm:ss"));
             row("Подключение",run.Device.Protocol);
             if (run.Data.Any(x=>x.ViaBatteryDriver)) row("Резервный опрос","Windows Battery");
             row("Идентификатор",run.Device.Usb);
             row("Серийный номер",Format.Text(run.Device.Serial));
             row("Инвентарный номер",Format.Text(run.Tag));
+            if (run.LotNumber>0) row("Партия",run.LotName+"  ·  "+run.Piece);
             row("Режим",run.ModeName+(run.Extended ? " · расширенная выборка" : ""));
             row("Состояние",run.EndText+" · "+Format.Time(s.At));
             title(v.Head.ToUpperInvariant());
-            text.AppendLine(v.Advice);
-            foreach (var note in v.Notes.Where(n=>n!=v.Advice)) text.AppendLine("• "+note);
+            line(v.Advice);
+            foreach (var note in v.Notes.Where(n=>n!=v.Advice)) line("• "+note);
             title("СВЯЗЬ И ПОЛНОТА ДАННЫХ");
             row("Связь",v.Connection);
             row("Опросов с показаниями",v.Good+" из "+run.Data.Count);
+            row("Надёжные измерения",e.Link);
+            row("Максимальная пауза",Evidence.Decimal(e.LongestGap,"с"));
+            row("Опросы без заряда",e.MissingCharge.ToString());
+            row("Каналы тревог",e.AlarmChannels+" из 8");
             row("Сбои опроса / паузы",v.Errors+" / "+v.Gaps);
             row("Группы показаний",v.Coverage);
-            text.AppendLine("Заряд, режим питания, вход и выход, нагрузка, тревоги.");
-            foreach (string error in run.Data.Select(x=>x.Error).Where(e=>!string.IsNullOrEmpty(e)).Distinct().Take(5)) text.AppendLine("USB · "+error);
-            title("ПИТАНИЕ   /   ПОСЛЕДНИЙ ОПРОС И ДИАПАЗОН ЗА ПРОВЕРКУ");
+            line("Заряд, режим питания, вход и выход, нагрузка, тревоги.");
+            foreach (string error in run.Data.Select(x=>x.Error).Where(msg=>!string.IsNullOrEmpty(msg)).Distinct().Take(5)) line("Опрос · "+error);
+            title("ПИТАНИЕ   /   ПОСЛЕДНИЙ ОПРОС И ДИАПАЗОН БЕЗ ОШИБОК СВЯЗИ");
             row("Источник",s.Source);
             Action<string, Func<Sample,double?>, string> range=(label,pick,unit)=>
                 row(label,Format.Num(pick(s),unit).PadRight(14)+Format.Range(run,pick,unit));
@@ -82,27 +95,48 @@ namespace UpsCheck
             range("Выход",x=>x.Output,"В");
             range("Нагрузка",x=>x.Load,"%");
             range("Активная мощность",x=>x.Power,"Вт");
+            range("Полная мощность",x=>x.Apparent,"В·А");
+            range("Выходной ток",x=>x.OutAmps,"А");
             range("Входная частота",x=>x.Hertz,"Гц");
             range("Выходная частота",x=>x.OutHertz,"Гц");
             range("Температура",x=>x.Temp,"°C");
             row("Номинальная мощность",Format.Num(s.RatedPower,"Вт"));
+            row("Номинал в В·А",Format.Num(s.RatedVA,"В·А"));
+            row("Медианы входа и выхода",Format.Num(e.MedianInput,"В")+" / "+Format.Num(e.MedianOutput,"В"));
+            row("Средняя нагрузка",Format.Num(e.MeanLoad,"%"));
             row("Номинал на входе",Format.Num(s.RatedInput,"В"));
+            row("Номиналы на выходе",Format.Num(s.RatedOutput,"В")+" / "+Format.Num(s.RatedOutHz,"Гц"));
+            row("Нижний / верхний пороги",Format.Num(s.TransferLow,"В")+" / "+Format.Num(s.TransferHigh,"В"));
             title("БАТАРЕЯ");
             row("Режим",s.BatteryState);
             range("Заряд",x=>x.Charge,"%");
             range("Напряжение АКБ",x=>x.Battery,"В");
             row("Номинал АКБ",Format.Num(s.RatedBattery,"В"));
+            row("Медиана напряжения АКБ",Format.Num(e.MedianBattery,"В"));
+            row("Погрешность заряда ИБП",Format.Num(s.ChargeError,"%"));
+            row("Проектная ёмкость",Format.Num(s.DesignCapacity,s.CapacityUnit??""));
+            row("Полная ёмкость",Format.Num(s.FullCapacity,s.CapacityUnit??""));
+            row("Отношение ёмкостей",e.Capacity);
             row("Циклы",Format.Num(s.Cycles));
+            row("Самотест по данным ИБП",e.SelfTest);
+            row("Команда самотеста",run.TestSent ? "Передан запрос короткого теста USB HID" :
+                run.TestRequested ? "Отправка не подтверждена" : "Не отправлялась");
+            title("АВТОНОМНОСТЬ   /   САМЫЙ ДЛИННЫЙ НЕПРЕРЫВНЫЙ РАЗРЯД");
             row("Прогноз ИБП, ч:мин:с",Format.Time(s.Runtime));
             row("На батарее непрерывно",b.Seconds>0 ? Format.Time(b.Seconds) : "Нет подтверждённого интервала");
             if (b.Seconds>0)
             {
                 row("Заряд за интервал",Format.Num(b.From,"%")+" → "+Format.Num(b.To,"%"));
                 row("Нагрузка за интервал",Format.Span(b.MinLoad,b.MaxLoad,"%"));
+                row("Мощность за интервал",Format.Span(b.MinWatts,b.MaxWatts,"Вт"));
+                row("Отдано на выходе",Evidence.Decimal(b.WattHours,"Вт·ч"));
+                row("АКБ до разряда / минимум",Format.Num(b.BeforeBattery,"В")+" / "+Format.Num(b.MinBattery,"В"));
+                row("Снижение напряжения АКБ",Format.Num(e.Drop,"В"));
+                row("Условия",e.Conditions);
+                line("Это наблюдаемый интервал. Полная ёмкость АКБ и время до отключения не измерялись.");
             }
             row("Сеть → АКБ → сеть",b.Returned ? "Зафиксировано" : "Не подтверждено");
-            row("Самотест по данным ИБП",s.TestState);
-            text.AppendLine("Программа только читает показания. Самотест не запускался программой.");
+            row("Переходы с сети на АКБ",b.Transfers.ToString());
             title("СИГНАЛЫ В ПОСЛЕДНЕМ ОПРОСЕ   /   «—» ОЗНАЧАЕТ НЕТ ДАННЫХ");
             row("Нужна замена АКБ",Format.Yes(s.Replace));
             row("Нет батареи",Format.Yes(s.Missing));
@@ -113,6 +147,8 @@ namespace UpsCheck
             row("AVR вверх / вниз",Format.Yes(s.Boost)+" / "+Format.Yes(s.Buck));
             row("Выход за пределы",Format.Yes(s.OutOfRange));
             row("Ожидается отключение",Format.Yes(s.Shutdown));
+            row("Байпас",Format.Yes(s.Bypass));
+            row("Другой сигнал тревоги",Format.Yes(s.OtherAlarm));
             if (previous != null && Same(run,previous))
             {
                 title("ПРЕДЫДУЩАЯ ПРОВЕРКА   /   "+previous.Started.ToString("dd.MM.yyyy HH:mm"));
@@ -121,14 +157,17 @@ namespace UpsCheck
                 row("Нагрузка ранее → сейчас",Format.Num(previous.Last.Load,"%")+" → "+Format.Num(s.Load,"%"));
                 row("Циклы ранее → сейчас",Format.Num(previous.Last.Cycles)+" → "+Format.Num(s.Cycles));
                 row("Самотест ранее → сейчас",previous.Last.TestState+" → "+s.TestState);
+                if (previous.Last.CapacityRatio.HasValue && s.CapacityRatio.HasValue &&
+                    previous.Last.CapacityUnit==s.CapacityUnit && previous.Last.DesignCapacity==s.DesignCapacity)
+                    row("Доля ёмкости ранее → сейчас",Format.Num(previous.Last.CapacityRatio,"%")+" → "+Format.Num(s.CapacityRatio,"%"));
             }
-            else text.AppendLine("\nНет предыдущей проверки с подтверждённым совпадением номера.");
-            return text.ToString();
+            else line("\nНет предыдущей проверки с подтверждённым совпадением номера.");
         }
 
         public static string Csv(Run run)
         {
-            var text = new StringBuilder("Время;Прошло с;Режим;Вход В;Выход В;Заряд %;АКБ В;Нагрузка %;Мощность Вт;Прогноз с;Вход Гц;Выход Гц;Температура C;Сеть;Зарядка;Разряд;Низкий заряд;Замена;Нет АКБ;Перегрузка;Перегрев;Сбой;Отключение;Вне диапазона;Самотест;Ошибка опроса\r\n");
+            var text = new StringBuilder("Время;Прошло с;Режим;Вход В;Выход В;Заряд %;АКБ В;Нагрузка %;Мощность Вт;Прогноз с;Вход Гц;Выход Гц;Температура C;Сеть;Зарядка;Разряд;Низкий заряд;Замена;Нет АКБ;Перегрузка;Перегрев;Сбой;Отключение;Вне диапазона;Самотест;Ошибка опроса;");
+            text.AppendLine("Вход ном В;Выход ном В;Выход ном Гц;Номинал Вт;Номинал ВА;Полная ВА;Выход А;Порог нижний В;Порог верхний В;Номинал АКБ В;Циклы;Погрешность заряда %;Проектная ёмкость;Полная ёмкость;Доля ёмкости %;Единица ёмкости;Потеря связи;AVR вверх;AVR вниз;Полная зарядка;Другая тревога;Байпас;Резервный драйвер;Надёжный опрос");
             foreach (var s in run.Data)
             {
                 var values = new List<string> {run.Started.AddSeconds(s.At).ToString("dd.MM.yyyy HH:mm:ss.fff"),
@@ -139,6 +178,12 @@ namespace UpsCheck
                     .Select(x=>x.HasValue ? (x.Value ? "1" : "0") : ""));
                 values.Add(s.TestState);
                 values.Add("\"" + (string.IsNullOrEmpty(s.Error) ? "" : "USB "+s.Error.Replace("\"","\"\"")) + "\"");
+                values.AddRange(new[]{s.RatedInput,s.RatedOutput,s.RatedOutHz,s.RatedPower,s.RatedVA,s.Apparent,s.OutAmps,
+                    s.TransferLow,s.TransferHigh,s.RatedBattery,s.Cycles,s.ChargeError,s.DesignCapacity,s.FullCapacity,s.CapacityRatio}
+                    .Select(n=>n.HasValue ? n.Value.ToString("0.###",CultureInfo.GetCultureInfo("ru-RU")) : ""));
+                values.Add(s.CapacityUnit=="мА·ч" || s.CapacityUnit=="мВт·ч" ? s.CapacityUnit : "");
+                values.AddRange(new[]{s.Lost,s.Boost,s.Buck,s.Full,s.OtherAlarm,s.Bypass,s.ViaBatteryDriver,s.Reliable}
+                    .Select(x=>x.HasValue ? (x.Value ? "1" : "0") : ""));
                 text.AppendLine(string.Join(";",values));
             }
             return text.ToString();
@@ -153,6 +198,7 @@ namespace UpsCheck
         public string Date { get { return Run.Started.ToString("dd.MM.yyyy  HH:mm:ss"); } }
         public string Model { get { return Run.Device.Caption; } }
         public string Number { get { return Format.Text(string.IsNullOrWhiteSpace(Run.Tag) ? Run.Device.Serial : Run.Tag); } }
+        public string Piece { get {return Run.Piece;} }
         public string Result { get { return Summary; } }
         public string Mode { get { return Run.ModeName; } }
         public string Duration { get { return Format.Time(Run.Last.At); } }

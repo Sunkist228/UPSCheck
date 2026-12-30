@@ -22,12 +22,12 @@ namespace UpsCheck
             var s=run.Last;
             Model=run.Device.Caption;
             Stamp=run.Started.ToString("dd.MM.yyyy  HH:mm");
-            Mode=run.ModeName;
+            Mode=run.LotNumber>0 ? run.Piece+" · "+run.ModeName : run.ModeName;
             Level=v.Level;
             State=(run.Demo ? "ДЕМО · " : "")+v.Head.ToUpperInvariant();
             if (!string.IsNullOrWhiteSpace(run.Tag)) Number="Инв. №  "+run.Tag.Trim();
             else if (!string.IsNullOrWhiteSpace(run.Device.Serial)) Number="S/N  "+run.Device.Serial.Trim();
-            else Number="";
+            else Number=run.LotNumber>0 ? run.LotName+"  ·  "+run.Piece : "";
             Watts=s.RatedPower.HasValue ? Format.Num(s.RatedPower,"Вт") : "";
             Charge=Format.Num(s.Charge,"%");
             Battery=Format.Num(s.Battery,"В");
@@ -46,7 +46,7 @@ namespace UpsCheck
                     v.Errors+v.Gaps>0 ? "Пропуски связи" :
                     run.Data.Any(x=>x.OutOfRange==true) ? "Напряжение / частота вне нормы" :
                     "См. предупреждения в отчёте";
-            else if (v.Battery.Seconds>0) Finding="На АКБ  "+Format.Time(v.Battery.Seconds)+(v.Battery.Returned ? " · сеть вернулась" : "");
+            else if (v.Battery.Seconds>0) Finding="На АКБ  "+Format.Time(v.Battery.Seconds)+(v.Battery.LongestReturned ? " · сеть вернулась" : "");
             else Finding="Автономность не проверена";
         }
 

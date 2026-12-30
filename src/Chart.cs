@@ -33,7 +33,8 @@ namespace UpsCheck
             if (right <= left || bottom <= top) return false;
             Func<Sample,double?> a=s=>percent?s.Charge:s.Input;
             Func<Sample,double?> b=s=>percent?s.Load:s.Output;
-            var numbers = samples.Select(a).Concat(samples.Select(b)).Where(v=>v.HasValue).Select(v=>v.Value).ToList();
+            var clean=samples.Where(s=>s.Reliable);
+            var numbers = clean.Select(a).Concat(clean.Select(b)).Where(v=>v.HasValue).Select(v=>v.Value).ToList();
             double lo=0, hi=percent ? 100 : 250;
             if (numbers.Count>0 && !percent)
             {
@@ -68,7 +69,7 @@ namespace UpsCheck
                 foreach (var s in samples)
                 {
                     var value=pick(s);
-                    if (!value.HasValue) { line=null; continue; }
+                    if (!s.Reliable || !value.HasValue) { line=null; continue; }
                     var point=new Point(left+(right-left)*s.At/maxT,bottom-(bottom-top)*(value.Value-lo)/(hi-lo));
                     if (line==null || s.At-last>5)
                     {

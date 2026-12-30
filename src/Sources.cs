@@ -56,6 +56,7 @@ namespace UpsCheck
     internal sealed class WithBackup : ISource
     {
         readonly ISource primary, fallback;
+        public Hid Primary {get {return primary as Hid;}}
         public Device Info {get; private set;}
         public WithBackup(ISource first,ISource second)
         {
@@ -92,7 +93,7 @@ namespace UpsCheck
         static extern bool DeviceIoControl(SafeFileHandle h,uint code,uint[] input,int insize,[Out] byte[] bytes,int size,out int count,IntPtr ov);
         const uint TagQuery=0x294040, InfoQuery=0x294044, StatusQuery=0x29404c;
         readonly SafeFileHandle handle;
-        uint tag, full, cycles;
+        uint tag, full, cycles, design;
         public Device Info { get; private set; }
 
         WindowsBattery(SafeFileHandle h) { handle=h; }
@@ -120,6 +121,7 @@ namespace UpsCheck
                 var info=b.Get(InfoQuery,36,b.tag,0,0);
                 if (info==null || info.Length!=36 || (BitConverter.ToUInt32(info,0)&0x20000000)==0) return null;
                 b.full=BitConverter.ToUInt32(info,16);
+                if ((BitConverter.ToUInt32(info,0)&0x40000000)==0) b.design=BitConverter.ToUInt32(info,12);
                 b.cycles=BitConverter.ToUInt32(info,32);
                 b.Info=new Device{Path=path,Usb=Endpoint.UsbId(path),Protocol="Windows Battery",Maker=b.Name(6),Model=b.Name(4),Serial=b.Name(8)};
                 return b;
@@ -139,6 +141,10 @@ namespace UpsCheck
             var data=Get(StatusQuery,16,tag,0,0,0,0);
             if (data==null || data.Length!=16) throw new IOException("Windows не передала состояние ИБП.");
             var s=Decode(BitConverter.ToUInt32(data,0),BitConverter.ToUInt32(data,4),full,BitConverter.ToUInt32(data,8));
+            if (design>0 && design!=uint.MaxValue && full>0 && full!=uint.MaxValue)
+            {
+                s.CapacityUnit="мВт·ч"; s.DesignCapacity=design; s.FullCapacity=full;
+            }
             var time=Get(InfoQuery,4,tag,3,0);
             if (time!=null && time.Length==4 && BitConverter.ToUInt32(time,0)<=604800) s.Runtime=BitConverter.ToUInt32(time,0);
             if (cycles>0 && cycles!=uint.MaxValue) s.Cycles=cycles;

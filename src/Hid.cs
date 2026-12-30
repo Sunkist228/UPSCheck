@@ -186,6 +186,7 @@ namespace UpsCheck
             Describe(Feature,true,caps[29]);
             Describe(Input,false,caps[24]);
             Describe(Input,true,caps[23]);
+            IdentifyTest();
         }
 
         int Group(Capability cap)

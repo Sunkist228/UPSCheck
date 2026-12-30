@@ -25,6 +25,7 @@ namespace UpsCheck
         public string Tag="";
         public Mode Selection;
         public bool Busy, Removed;
+        public Hid Usb { get {return Source is WithBackup ? ((WithBackup)Source).Primary : Source as Hid;} }
         public Run Run;
         public Record Record;
         public Stopwatch Clock;
@@ -85,11 +86,12 @@ namespace UpsCheck
                 try { archive.Retag(slot.Record,slot.Tag); Filter(); TagState(); }
                 catch (Exception ex) { Error("Не удалось обновить номер. "+ex.Message); }
             };
-            foreach (string key in new[]{"AutoMode","QuickMode","BatteryMode"})
+            foreach (string key in new[]{"AutoMode","QuickMode","DetailedMode","BatteryMode"})
                 Radio(key).Checked+=(sender,e)=>{
                     if (!switching && Current!=null)
                     {
                         Current.Selection=Radio("QuickMode").IsChecked==true ? Mode.Quick :
+                            Radio("DetailedMode").IsChecked==true ? Mode.Detailed :
                             Radio("BatteryMode").IsChecked==true ? Mode.Battery : Mode.Auto;
                         Draw();
                     }
@@ -104,19 +106,18 @@ namespace UpsCheck
                 else Start(slot);
             };
             Button("OpenResult").Click+=(sender,e)=>{ if (Current!=null) ShowReport(Current.Run,Current.Record); };
+            Button("StartTest").Click+=(sender,e)=>ConfirmTest(Current);
             Button("Label").Click+=(sender,e)=>{ if (Current!=null) ShowLabels(Window,new[]{Current.Run}); };
-            Button("HistoryLabels").Click+=(sender,e)=>{
-                var grid=Get<DataGrid>("Records");
-                var selected=new HashSet<Record>(grid.SelectedItems.Cast<Record>());
-                ShowLabels(Window,grid.Items.Cast<Record>().Where(selected.Contains).Select(x=>x.Run).ToArray());
-            };
+            ConfigureFlow();
+            Button("HistoryLabels").Click+=(sender,e)=>ShowLabels(Window,Selected().Select(x=>x.Run).ToArray());
+            Button("HistoryPrint").Click+=(sender,e)=>ShowPrint(Window,Selected().Select(x=>x.Run).ToArray());
             Get<DataGrid>("Records").SelectionChanged+=(sender,e)=>HistoryButtons();
             Button("HomeTab").Click+=(sender,e)=>Page(false);
             Button("HistoryTab").Click+=(sender,e)=>Page(true);
             Button("HistoryFolder").Click+=(sender,e)=>OpenFolder();
             Button("HistoryResult").Click+=(sender,e)=>ShowSelected();
             Button("AddSource").Click+=(sender,e)=>Connect();
-            ConfigureUpdates(!design && !demo);
+            ConfigureUpdates(!design && !demo && Assembly.GetExecutingAssembly().GetName().Name=="UPSCheck");
             Get<DataGrid>("Records").MouseDoubleClick+=(sender,e)=>ShowSelected();
             Get<TextBox>("Search").TextChanged+=(sender,e)=>Filter();
             Button("Refresh").Click+=(sender,e)=>{ inspected.Clear(); Scan(); };
@@ -160,9 +161,9 @@ namespace UpsCheck
         public void Add(ISource source,string key)
         {
             if (closing || slots.Any(x=>x.Key==key)) { source.Dispose(); return; }
-            var slot=new Slot {Source=source,Info=source.Info,Key=key,Number=++counter};
+            var slot=new Slot {Source=source,Info=source.Info,Key=key,Number=++counter,Selection=flow==null?Mode.Auto:flow.Mode};
             slots.Add(slot);
-            if (Current==null || slot.Manual) Get<ComboBox>("Selector").SelectedItem=slot;
+            if (Current==null || slot.Manual || flow!=null) Get<ComboBox>("Selector").SelectedItem=slot;
             if (Get<CheckBox>("AutoStart").IsChecked==true) Start(slot);
             Draw();
         }
@@ -205,11 +206,41 @@ namespace UpsCheck
             Draw();
         }
 
-        async void Start(Slot slot)
+        string TestBlocked(Slot slot)
         {
-            if (slot.Removed || slot.Busy || slot.Active) return;
+            if (flow!=null) return "Самотест во время потока недоступен.";
+            if (slot==null || demo || slot.Removed || slot.Usb==null || !slot.Usb.TestAvailable)
+                return "Для этой команды нужен отдельный стандартный отчёт USB HID Test.";
+            if (slot.Active || slot.Busy) return "Дождитесь окончания опроса.";
+            if (slot.Run==null || slot.Run.End!=End.Complete || slot.Run.Data.Count<3)
+                return "Сначала завершите обычную проверку от сети.";
+            var problem=QuickTest.Block(slot.Run.Last);
+            if (problem!="") return problem;
+            if (Verdict.Analyze(slot.Run).Level!=Level.Calm)
+                return "Сначала устраните замечания и повторите обычную проверку.";
+            return "";
+        }
+
+        void ConfirmTest(Slot slot)
+        {
+            if (TestBlocked(slot)!="") return;
+            var title="Самотест ИБП № "+slot.Number+"  ·  "+slot.Info.Caption;
+            var number=string.IsNullOrWhiteSpace(slot.Tag) ? Format.Text(slot.Info.Serial) : slot.Tag;
+            if (MessageBox.Show(Window,title+"\nНомер устройства  "+number+"\n\n"+
+                "Только на отдельном стенде без компьютера и важной нагрузки. Во время самотеста ИБП может перейти на батарею. "+
+                "При неисправной АКБ нагрузка может отключиться.\n\n"+
+                "После трёх новых замеров UPSCheck один раз запросит короткий тест. После отправки команды «Остановить» прекратит только наблюдение.\n\n"+
+                "Стенд готов и можно запустить тест?", "UPSCheck  ·  Подтверждение",MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes && slot==Current && TestBlocked(slot)=="")
+                Start(slot,true);
+        }
+
+        async void Start(Slot slot,bool selfTest=false)
+        {
+            if (closing || slot.Removed || slot.Busy || slot.Active) return;
             slot.Record=null;
-            slot.Run=new Run {Started=DateTime.Now,Device=slot.Info,Mode=slot.Selection,Tag=slot.Tag,Demo=demo};
+            slot.Run=new Run {Started=DateTime.Now,Device=slot.Info,Mode=selfTest?Mode.SelfTest:slot.Selection,Tag=slot.Tag,Demo=demo};
+            if (flow!=null) flow.Include(slot.Run);
             slot.Clock=Stopwatch.StartNew();
             var run=slot.Run;
             Draw();
@@ -238,12 +269,43 @@ namespace UpsCheck
                 s.At=slot.Clock.Elapsed.TotalSeconds;
                 run.Add(s);
                 if (run.End!=End.Running) { Finish(slot,run.End); return; }
+                if (selfTest && !run.TestRequested)
+                {
+                    string issue=QuickTest.Block(s);
+                    if (issue!="" || (run.Data.Count>=3 && !QuickTest.Ready(run)))
+                    {
+                        run.TestIssue="Команда не отправлена. "+(issue!="" ? issue : "Нестабильные показания перед запуском.");
+                        Finish(slot,End.Stopped);
+                        return;
+                    }
+                    if (QuickTest.Ready(run))
+                    {
+                        slot.Busy=true;
+                        run.TestRequested=true;
+                        string error=null;
+                        try { await Task.Run(()=>slot.Usb.RequestQuickTest()); }
+                        catch (Exception ex) {error=ex.GetBaseException().Message;}
+                        finally
+                        {
+                            slot.Busy=false;
+                            if (slot.Removed) slot.Source.Dispose();
+                        }
+                        if (slot.Removed || closing || !slot.Active || slot.Run!=run) return;
+                        if (error!=null)
+                        {
+                            run.TestIssue="Нет подтверждения отправки команды. "+error;
+                            Finish(slot,End.Stopped);
+                            return;
+                        }
+                        run.TestSent=true;
+                    }
+                }
                 if (slot==Current) Draw();
                 await Task.Delay(2000);
             }
         }
 
-        void Finish(Slot slot,End reason)
+        internal void Finish(Slot slot,End reason)
         {
             var run=slot.Run;
             run.End=reason;
@@ -270,7 +332,8 @@ namespace UpsCheck
             var slot=Current;
             Get<TextBox>("TagBox").Text=slot==null ? "" : slot.Tag;
             var mode=slot==null ? Mode.Auto : slot.Selection;
-            Radio(mode==Mode.Quick ? "QuickMode" : mode==Mode.Battery ? "BatteryMode" : "AutoMode").IsChecked=true;
+            Radio(mode==Mode.Quick ? "QuickMode" : mode==Mode.Battery ? "BatteryMode" :
+                mode==Mode.Detailed ? "DetailedMode" : "AutoMode").IsChecked=true;
             switching=false;
             Draw();
         }
@@ -301,6 +364,7 @@ namespace UpsCheck
 
         public void Draw()
         {
+            FlowState();
             var slot=Current;
             var run=slot==null ? null : slot.Run;
             var s=run==null ? new Sample() : run.Last;
@@ -313,16 +377,22 @@ namespace UpsCheck
             Text("Connected",demo?"Симулятор":ready?"Подключено ИБП · "+slots.Count:"Поиск ИБП");
             Text("DeviceName",ready ? slot.Info.Caption : "Ожидание ИБП");
             Get<TextBlock>("DeviceName").ToolTip=ready ? slot.Info.Caption : null;
-            Text("UsbCode",ready ? ((s.ViaBatteryDriver ? "Windows Battery" : slot.Info.Protocol)+"   ·   "+slot.Info.Usb).TrimEnd(' ','·') : "USB HID");
+            Text("UsbCode",ready ? ((run!=null && run.LotNumber>0 ? run.Piece+"   ·   " : "")+
+                (s.ViaBatteryDriver ? "Windows Battery" : slot.Info.Protocol)+"   ·   "+slot.Info.Usb).TrimEnd(' ','·') : "USB HID");
             Text("Serial",ready ? Format.Text(slot.Info.Serial) : "—");
             Get<TextBlock>("Serial").ToolTip=ready ? Format.Text(slot.Info.Serial) : null;
             Text("Rated",Format.Num(s.RatedPower,"Вт"));
             Text("BatteryVoltage",Format.Num(s.Battery,"В"));
-            Text("SelfTest",run==null ? "—" : s.TestState);
+            Text("SelfTest",run==null ? "—" : s.Test==1 && !v.Evidence.FreshPass ? "Ранее пройден" : s.TestState);
+            Get<TextBlock>("SelfTest").ToolTip=run==null ? "" : v.Evidence.SelfTest;
+            var block=TestBlocked(slot);
+            Button("StartTest").IsEnabled=block=="";
+            Button("StartTest").ToolTip=block=="" ? "Короткий тест на отдельном стенде. Потребуется подтверждение." : block;
             Get<Canvas>("Tower").Opacity=ready?1:.5;
             Get<TextBox>("TagBox").IsEnabled=ready;
             TagState();
             Get<StackPanel>("Modes").IsEnabled=ready && !active;
+            Radio("BatteryMode").IsEnabled=flow==null;
             Get<StackPanel>("Modes").Opacity=ready?1:.6;
             Button("Action").IsEnabled=ready && (active || !slot.Busy);
             Button("Action").Content=active ? "Остановить" : results && slot.Selection==run.Mode ? "Повторить" : "Начать";
@@ -334,17 +404,19 @@ namespace UpsCheck
             Text("BatteryState",s.BatteryState);
             Text("Watts",s.Power.HasValue ? Format.Num(s.Power,"Вт") : s.RatedPower.HasValue ? "Номинал "+Format.Num(s.RatedPower,"Вт") : "—");
             Text("Runtime",Format.Time(s.Runtime));
+            Text("RuntimeNote",s.Load<15 ? "Малая нагрузка" : "При этой нагрузке");
             Text("Observed",v!=null && v.Battery.Seconds>0 ? Format.Time(v.Battery.Seconds) : "—");
             Text("ObservedNote",v!=null && v.Battery.Seconds>0 ? "Измерено" : "Нет измерения");
             Text("Source",s.Live ? s.Source : "—");
             Text("Link",v!=null ? v.Connection : "—");
-            Text("Coverage",v!=null ? v.Coverage : "—");
+            Text("Coverage",v!=null ? v.Evidence.AlarmChannels+" из 8" : "—");
             string head,advice,phase,progress;
             Level level=Level.Unknown;
             if (!ready)
             {
-                head="Подключите ИБП по USB";
-                advice=searchError!="" ? searchError : "Для поиска других устройств или подключения через COM и NUT откройте «Подключение».";
+                head=flow==null ? "Подключите ИБП по USB" : "Поток запущен. Подключите следующий ИБП";
+                advice=searchError!="" ? searchError : flow!=null ? flow.Title+"   ·   Для печати партии откройте историю." :
+                    "Для поиска других устройств или подключения через COM и NUT откройте «Подключение».";
                 phase="Ожидание"; progress="Нет измерений";
             }
             else if (run==null)
@@ -359,6 +431,12 @@ namespace UpsCheck
                 head=active ? (run.Mode==Mode.Battery ? "Наблюдение за питанием" : run.Extended ? "Расширенная проверка" : "Проверка ИБП") : v.Head;
                 advice=active ? (run.Mode==Mode.Battery ? (s.OnBattery ? "Идёт разряд. Ожидаю возврата сети." : "Ожидаю перехода с сети на батарею. Питание не переключается.") :
                     run.Extended ? "Зафиксированы изменения. Опрос продлён до 90 секунд." : "Считываю параметры питания, состояние батареи и сигналы тревог.") : v.Advice;
+                if (active && run.Mode==Mode.SelfTest)
+                {
+                    head=run.TestSent ? "Наблюдение за самотестом" : "Подготовка к самотесту";
+                    advice=run.TestSent ? "Запрос отправлен. Ожидаю начало и результат теста. Остановка прервёт только наблюдение." :
+                        "Проверяю питание, заряд, нагрузку и сигналы тревог перед отправкой команды.";
+                }
                 if (active && (v.Level==Level.Alarm || v.Level==Level.Warning)) { head=v.Head; advice=v.Advice; }
                 if (active && run.Data.Count>0 && !s.Live) advice="Нет показаний. Повторяю запрос к ИБП.";
                 phase=run.EndText;
