@@ -68,7 +68,7 @@
     <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition/></Grid.RowDefinitions>
     <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Background="White" Padding="24,0">
       <DockPanel>
-        <StackPanel Orientation="Horizontal" Width="246">
+        <StackPanel Orientation="Horizontal" Width="210">
           <Border Width="35" Height="35" CornerRadius="10" Background="{StaticResource Blue}">
             <Viewbox Margin="6"><Path Fill="White" Data="M13,1 L3,14 L10,14 8,23 21,9 13,9 16,1 Z"/></Viewbox>
           </Border>
@@ -91,6 +91,7 @@
             <StackPanel Orientation="Horizontal"><Path Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeLineJoin="Round" VerticalAlignment="Center" Data="M2,7 A8,8 0 1 1 2,12 M1,3 L2,7 6,6 M10,5 L10,10 14,12" Margin="0,0,9,0"/><TextBlock Name="HistoryCaption" Text="История"/></StackPanel>
           </Button>
           <Button Name="AddSource" Margin="4,0,0,0" BorderBrush="Transparent" ToolTip="Диагностика USB, подключение NUT или Megatec Q1">＋  Подключение</Button>
+          <Button Name="UpdateButton" Padding="9,7" BorderBrush="Transparent" ToolTip="Версия программы и автоматические обновления">Обновления</Button>
         </StackPanel>
       </DockPanel>
     </Border>

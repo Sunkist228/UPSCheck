@@ -125,6 +125,9 @@ partial class Tests
         try
         {
             Console.OutputEncoding=Encoding.UTF8;
+            if (args.Contains("--verify-package")) return VerifyRelease(false);
+            if (args.Contains("--verify-github")) return VerifyRelease(true);
+            UpdateTests();
             if (args.Contains("--live-ui")) return LiveUI();
             if (args.Length==2 && args[0]=="--preview") return Preview(args[1]);
             Protocols();

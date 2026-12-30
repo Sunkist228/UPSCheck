@@ -7,8 +7,8 @@ using System.Windows;
 [assembly: AssemblyTitle("UPSCheck")]
 [assembly: AssemblyDescription("Диагностика ИБП через USB")]
 [assembly: AssemblyProduct("UPSCheck")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace UpsCheck
 {
@@ -35,6 +35,19 @@ namespace UpsCheck
         [STAThread]
         public static int Main(string[] args)
         {
+            if (args.Length>0 && args[0]=="--install-update") return Updates.Install(args);
+            if (args.Length>0 && args[0]=="--health")
+            {
+                try
+                {
+                    using (var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
+                    {
+                        var test=(Window)System.Windows.Markup.XamlReader.Load(stream);
+                        return test.FindName("UpdateButton")!=null && Release.Key().Length>400 ? 0 : 1;
+                    }
+                }
+                catch { return 1; }
+            }
             bool batch=Array.IndexOf(args,"--check")>=0;
             try
             {

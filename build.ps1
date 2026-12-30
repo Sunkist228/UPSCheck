@@ -7,7 +7,7 @@ try {
     New-Item -ItemType Directory -Force bin | Out-Null
     $refs = 'WindowsBase','PresentationCore','PresentationFramework' | ForEach-Object { "/reference:$framework\WPF\$_.dll" }
     $options = @('/nologo','/platform:x64','/optimize+','/codepage:65001','/reference:System.Xaml.dll','/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll',
-        '/resource:src\Main.xaml,Main.xaml','/win32manifest:app.manifest') + $refs
+        '/resource:src\Main.xaml,Main.xaml','/resource:release\public.xml,release.public.xml','/win32manifest:app.manifest') + $refs
     & .\icon.ps1
     $options += '/win32icon:bin\UPSCheck.ico'
     & $compiler @options /target:winexe /out:bin\UPSCheck.exe src\*.cs

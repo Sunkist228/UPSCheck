@@ -116,12 +116,14 @@ namespace UpsCheck
             Button("HistoryFolder").Click+=(sender,e)=>OpenFolder();
             Button("HistoryResult").Click+=(sender,e)=>ShowSelected();
             Button("AddSource").Click+=(sender,e)=>Connect();
+            ConfigureUpdates(!design && !demo);
             Get<DataGrid>("Records").MouseDoubleClick+=(sender,e)=>ShowSelected();
             Get<TextBox>("Search").TextChanged+=(sender,e)=>Filter();
             Button("Refresh").Click+=(sender,e)=>{ inspected.Clear(); Scan(); };
             timer.Tick+=(sender,e)=>Scan();
             Window.Closing+=(sender,e)=>{
                 closing=true;
+                bool idle=!slots.Any(x=>x.Active || x.Busy);
                 timer.Stop();
                 foreach (var slot in slots.ToArray())
                 {
@@ -129,6 +131,7 @@ namespace UpsCheck
                     Release(slot);
                 }
                 if (notifications!=null) notifications.Dispose();
+                if (idle) InstallOnClose();
             };
             if (demo || design)
             {
