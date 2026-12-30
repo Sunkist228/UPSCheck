@@ -24,7 +24,7 @@ namespace UpsCheck
         internal bool Include(Run run)
         {
             if (run==null || run.Demo || run.End!=End.Running || run.LotNumber>0 ||
-                (run.Mode!=Mode.Quick && run.Mode!=Mode.Detailed && run.Mode!=Mode.Auto)) return false;
+                (run.Mode!=Mode.Quick && run.Mode!=Mode.Detailed && run.Mode!=Mode.Auto && run.Mode!=Mode.Bench)) return false;
             run.LotId=Id;
             run.LotName=Title;
             run.LotNumber=++Count;

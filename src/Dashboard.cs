@@ -109,6 +109,7 @@ namespace UpsCheck
             Button("StartTest").Click+=(sender,e)=>ConfirmTest(Current);
             Button("Label").Click+=(sender,e)=>{ if (Current!=null) ShowLabels(Window,new[]{Current.Run}); };
             ConfigureFlow();
+            Button("BenchButton").Click+=(sender,e)=>ShowBench();
             Button("HistoryLabels").Click+=(sender,e)=>ShowLabels(Window,Selected().Select(x=>x.Run).ToArray());
             Button("HistoryPrint").Click+=(sender,e)=>ShowPrint(Window,Selected().Select(x=>x.Run).ToArray());
             Get<DataGrid>("Records").SelectionChanged+=(sender,e)=>HistoryButtons();
@@ -235,11 +236,12 @@ namespace UpsCheck
                 Start(slot,true);
         }
 
-        async void Start(Slot slot,bool selfTest=false)
+        async void Start(Slot slot,bool selfTest=false,LoadTrial trial=null)
         {
             if (closing || slot.Removed || slot.Busy || slot.Active) return;
             slot.Record=null;
-            slot.Run=new Run {Started=DateTime.Now,Device=slot.Info,Mode=selfTest?Mode.SelfTest:slot.Selection,Tag=slot.Tag,Demo=demo};
+            slot.Run=new Run {Started=DateTime.Now,Device=slot.Info,Mode=trial!=null?Mode.Bench:selfTest?Mode.SelfTest:slot.Selection,
+                Tag=slot.Tag,Demo=demo,Bench=trial,Stand=trial==null?null:new BenchSession(trial,new ManualBench(trial.Station))};
             if (flow!=null) flow.Include(slot.Run);
             slot.Clock=Stopwatch.StartNew();
             var run=slot.Run;
@@ -250,7 +252,7 @@ namespace UpsCheck
                 Sample s;
                 try
                 {
-                    var pending=Task.Run(()=>slot.Source.Poll());
+                    var pending=Task.Run(()=>run.Stand==null ? slot.Source.Poll() : run.Stand.Poll(slot.Source));
                     if (await Task.WhenAny(pending,Task.Delay(10000))!=pending && slot.Run==run && slot.Active)
                     {
                         run.Add(new Sample {At=slot.Clock.Elapsed.TotalSeconds,Error="Тайм-аут ответа устройства"});
@@ -309,6 +311,11 @@ namespace UpsCheck
         {
             var run=slot.Run;
             run.End=reason;
+            if (run.Stand!=null)
+            {
+                try {run.Stand.Close(run.EndText+". Испытание прервано.");}
+                catch (Exception ex) {run.Bench.Interrupt("Проверьте питание. "+ex.GetBaseException().Message);run.End=End.NoData;}
+            }
             if (!demo && slot.Record==null)
             {
                 try { slot.Record=archive.Save(run); Filter(); }
@@ -443,6 +450,12 @@ namespace UpsCheck
                 progress=run.ModeName+"   ·   Опросов с данными  "+v.Good+" из "+run.Data.Count;
                 if (s.ViaBatteryDriver) progress+="   ·   Windows";
                 if (slot.Record!=null) progress+="   ·   Сохранено в истории";
+            }
+            if (active && run.Bench!=null)
+            {
+                head=run.ModeName+"   ·   "+Format.Time(run.Bench.Seconds);
+                advice=run.Bench.Prompt;
+                if (run.Bench.Phase==BenchPhase.Restore) level=Level.Warning;
             }
             Text("Heading",head);
             Text("Advice",advice);

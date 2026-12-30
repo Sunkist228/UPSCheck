@@ -100,7 +100,7 @@ partial class Tests
         Check(!board.Get<Button>("HistoryLabels").IsEnabled,"no selection, no print");
         var sync=System.Threading.SynchronizationContext.Current;
         System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
-        try { FlowTests(); }
+        try { FlowTests(); BenchUI(); }
         finally { System.Threading.SynchronizationContext.SetSynchronizationContext(sync); }
         app.Shutdown();
     }
@@ -149,6 +149,7 @@ partial class Tests
             Protocols();
             Scenarios();
             DiagnosticTests();
+            BenchTests();
             SheetTests();
             Directory.CreateDirectory("artifacts");
             var directory="artifacts/test-"+Guid.NewGuid().ToString("N");

@@ -7,8 +7,8 @@ using System.Windows;
 [assembly: AssemblyTitle("UPSCheck")]
 [assembly: AssemblyDescription("Диагностика ИБП через USB")]
 [assembly: AssemblyProduct("UPSCheck")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace UpsCheck
 {

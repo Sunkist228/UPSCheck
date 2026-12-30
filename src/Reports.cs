@@ -73,6 +73,22 @@ namespace UpsCheck
             if (run.LotNumber>0) row("Партия",run.LotName+"  ·  "+run.Piece);
             row("Режим",run.ModeName+(run.Extended ? " · расширенная выборка" : ""));
             row("Состояние",run.EndText+" · "+Format.Time(s.At));
+            if (run.Bench!=null)
+            {
+                var test=run.Bench;
+                row("Управление",test.Driver+" · место "+test.Station);
+                row("Критерий",test.Method);
+                row("Ввод оператора",Format.Num(test.Watts,"Вт"));
+                row("Разряд до критерия",Format.Time(test.Seconds));
+                row("Энергия за замер",test.Energy);
+                row("Сеть восстановлена",Format.Yes(test.Restored));
+                if (test.UntilLow)
+                {
+                    row("Сигнал низкого заряда",Format.Yes(test.HitLow));
+                    row("Эталон до сигнала",test.ReferenceSeconds>0 ? Format.Time(test.ReferenceSeconds) : "—");
+                    row("Время от эталона",Format.Num(test.Ratio,"%"));
+                }
+            }
             title(v.Head.ToUpperInvariant());
             line(v.Advice);
             foreach (var note in v.Notes.Where(n=>n!=v.Advice)) line("• "+note);
@@ -167,7 +183,7 @@ namespace UpsCheck
         public static string Csv(Run run)
         {
             var text = new StringBuilder("Время;Прошло с;Режим;Вход В;Выход В;Заряд %;АКБ В;Нагрузка %;Мощность Вт;Прогноз с;Вход Гц;Выход Гц;Температура C;Сеть;Зарядка;Разряд;Низкий заряд;Замена;Нет АКБ;Перегрузка;Перегрев;Сбой;Отключение;Вне диапазона;Самотест;Ошибка опроса;");
-            text.AppendLine("Вход ном В;Выход ном В;Выход ном Гц;Номинал Вт;Номинал ВА;Полная ВА;Выход А;Порог нижний В;Порог верхний В;Номинал АКБ В;Циклы;Погрешность заряда %;Проектная ёмкость;Полная ёмкость;Доля ёмкости %;Единица ёмкости;Потеря связи;AVR вверх;AVR вниз;Полная зарядка;Другая тревога;Байпас;Резервный драйвер;Надёжный опрос");
+            text.AppendLine("Вход ном В;Выход ном В;Выход ном Гц;Номинал Вт;Номинал ВА;Полная ВА;Выход А;Порог нижний В;Порог верхний В;Номинал АКБ В;Циклы;Погрешность заряда %;Проектная ёмкость;Полная ёмкость;Доля ёмкости %;Единица ёмкости;Потеря связи;AVR вверх;AVR вниз;Полная зарядка;Другая тревога;Байпас;Резервный драйвер;Надёжный опрос;Место;Ввод оператора Вт;Выдержка с;Эталон с;Внешний прибор Вт;Внешний прибор В");
             foreach (var s in run.Data)
             {
                 var values = new List<string> {run.Started.AddSeconds(s.At).ToString("dd.MM.yyyy HH:mm:ss.fff"),
@@ -184,6 +200,13 @@ namespace UpsCheck
                 values.Add(s.CapacityUnit=="мА·ч" || s.CapacityUnit=="мВт·ч" ? s.CapacityUnit : "");
                 values.AddRange(new[]{s.Lost,s.Boost,s.Buck,s.Full,s.OtherAlarm,s.Bypass,s.ViaBatteryDriver,s.Reliable}
                     .Select(x=>x.HasValue ? (x.Value ? "1" : "0") : ""));
+                var t=run.Bench;
+                values.Add(t==null?"":t.Station.ToString());
+                values.Add(t==null?"":Format.Num(t.Watts));
+                values.Add(t==null || t.UntilLow?"":t.MinimumSeconds.ToString());
+                values.Add(t==null || t.ReferenceSeconds<=0?"":t.ReferenceSeconds.ToString());
+                values.Add(s.MeterWatts.HasValue?Format.Num(s.MeterWatts):"");
+                values.Add(s.MeterOutput.HasValue?Format.Num(s.MeterOutput):"");
                 text.AppendLine(string.Join(";",values));
             }
             return text.ToString();

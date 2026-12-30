@@ -41,6 +41,9 @@ namespace UpsCheck
                     run.Data.Any(x=>x.Overload==true) ? "Перегрузка" :
                     run.Data.Any(x=>x.OtherAlarm==true) ? "Авария / выход отключён" : "Ошибка самотеста";
             else if (run.End!=End.Complete) Finding=run.EndText;
+            else if (run.Bench!=null && run.Bench.Valid)
+                Finding=Format.Num(run.Bench.Watts,"Вт")+" · "+Format.Time(run.Bench.Seconds)+
+                    (run.Bench.Ratio.HasValue ? " · "+Format.Num(run.Bench.Ratio,"%")+" времени" : "");
             else if (v.Level==Level.Warning)
                 Finding=run.Data.Any(x=>x.Low==true) ? "Низкий заряд или резерв" :
                     v.Errors+v.Gaps>0 ? "Пропуски связи" :

@@ -30,7 +30,7 @@ namespace UpsCheck
             var previous=grid.SelectedItems.Cast<Record>().ToList();
             string q=Get<TextBox>("Search").Text.Trim();
             var matches=archive.Items.Where(x=>(lotFilter=="" || x.Run.LotId==lotFilter) &&
-                (x.Model+" "+x.Number+" "+x.Run.Device.Serial+" "+x.Run.Device.Usb+" "+x.Run.LotName+" "+x.Piece)
+                (x.Model+" "+x.Number+" "+x.Run.Device.Serial+" "+x.Run.Device.Usb+" "+x.Run.LotName+" "+x.Piece+" "+x.Mode)
                     .IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0);
             var shown=(lotFilter=="" ? matches.OrderByDescending(x=>x.Run.Started) : matches.OrderBy(x=>x.Run.LotNumber)).ToList();
             grid.ItemsSource=shown;
@@ -99,10 +99,11 @@ namespace UpsCheck
             return new TextBlock {Text=value,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
                 TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,9),Foreground=Chart.Color(bold?"162340":"526887")};
         }
-        void ShowReport(Run run,Record record)
+        void ShowReport(Run run,Record record,Window owner=null)
         {
             if (run==null) return;
             var w=Dialog("UPSCheck  ·  Отчёт",835,725);
+            if (owner!=null) w.Owner=owner;
             var v=Verdict.Analyze(run);
             var panel=new DockPanel {Margin=new Thickness(22)};
             var title=Line((run.End==End.Running ? "Промежуточный отчёт" : v.Head)+"  ·  "+run.Device.Caption,20,true);
@@ -165,6 +166,8 @@ namespace UpsCheck
                 stack.Children.Add(row);
                 stack.Children.Add(new Border {Height=1,Background=Chart.Color("E5EBF4")});
             };
+            if (run.Bench!=null)
+                metric("Место "+run.Bench.Station,run.Bench.Method+"   ·   "+run.Bench.Energy,run.Bench.Details);
             metric("Вход",s.Source+"   ·   "+Format.Num(e.MedianInput,"В"),
                 "Диапазон "+Format.Range(run,x=>x.Input,"В")+"   ·   Пороги ИБП "+Format.Num(s.TransferLow,"В")+" / "+Format.Num(s.TransferHigh,"В"));
             metric("Выход",e.Output,"Диапазон "+Format.Range(run,x=>x.Output,"В")+"   ·   Частота "+Format.Range(run,x=>x.OutHertz,"Гц")+

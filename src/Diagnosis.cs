@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace UpsCheck
 {
-    public enum Mode { Auto, Quick, Battery, Detailed, SelfTest }
+    public enum Mode { Auto, Quick, Battery, Detailed, SelfTest, Bench }
     public enum End { Running, Complete, Stopped, Removed, NoData, Timeout, LowBattery }
     public enum Level { Unknown, Calm, Warning, Alarm }
 
@@ -22,12 +22,14 @@ namespace UpsCheck
         public List<Sample> Data = new List<Sample>();
         public bool Extended;
         public bool Demo;
+        public LoadTrial Bench;
+        internal BenchSession Stand;
         public bool TestRequested, TestSent;
         public string TestIssue="";
         public double Target { get { return Mode == Mode.Quick ? 10 : Mode == Mode.Battery ? 1800 :
-            Mode == Mode.Detailed ? 300 : Mode == Mode.SelfTest ? 120 : Extended ? 90 : 30; } }
+            Mode == Mode.Detailed ? 300 : Mode == Mode.SelfTest ? 120 : Bench!=null ? Bench.Limit+225 : Extended ? 90 : 30; } }
         public string ModeName { get { return Mode == Mode.Auto ? "Авто" : Mode == Mode.Quick ? "Быстрая" :
-            Mode == Mode.Detailed ? "Подробная" : Mode == Mode.SelfTest ? "Самотест" : "Автономность"; } }
+            Mode == Mode.Detailed ? "Подробная" : Mode == Mode.SelfTest ? "Самотест" : Bench!=null ? "Стенд "+Bench.Station : "Автономность"; } }
         public Sample Last { get { return Data.Count == 0 ? new Sample() : Data[Data.Count-1]; } }
         public string EndText
         {
@@ -51,6 +53,13 @@ namespace UpsCheck
             if (End != End.Running) return;
             s.At = Math.Max(Last.At, s.At);
             Data.Add(s);
+            if (Mode==Mode.Bench)
+            {
+                if (Stand==null) {End=End.NoData;return;}
+                try {Stand.Step(this);}
+                catch (Exception ex) {Bench.Interrupt("Ошибка стенда. "+ex.GetBaseException().Message);End=End.NoData;}
+                return;
+            }
             if (Data.Count >= 3 && Data.Skip(Data.Count-3).All(v=>!v.Live))
             {
                 End = End.NoData;
@@ -212,7 +221,7 @@ namespace UpsCheck
             if (d.Any(x=>x.Bypass==true)) checks.Add("Зарегистрирован режим байпаса.");
             if (d.Any(x=>x.Test==3)) alarms.Add(QuickTest.Result(d)==3 ? "Встроенный самотест завершился ошибкой." :
                 "В памяти ИБП есть ошибка самотеста. Время запуска неизвестно.");
-            if (d.Any(x=>x.Low==true)) checks.Add("Сработал сигнал низкого заряда или малого остатка времени.");
+            if (d.Any(x=>x.Low==true) && !(run.Bench!=null && run.Bench.HitLow)) checks.Add("Сработал сигнал низкого заряда или малого остатка времени.");
             if (d.Any(x=>x.OutOfRange==true)) checks.Add("ИБП сообщил о выходе напряжения или частоты за допустимые пределы.");
             if (d.Any(x=>x.Test==2)) checks.Add("Последний самотест завершился с предупреждением.");
             if (d.Any(x=>x.Test==4)) checks.Add("Последний самотест был прерван.");
@@ -222,11 +231,11 @@ namespace UpsCheck
                 checks.Add("Новый результат самотеста не подтверждён. Проверьте состояние на панели ИБП.");
             if (Twice(d,x=>x.Load>100)) checks.Add("Нагрузка несколько раз превышала 100 %.");
             if (Twice(d,x=>x.Output==0 && x.AC==true)) checks.Add("При наличии сети ИБП передаёт 0 В на выходе. Проверьте выход и режим устройства.");
-            if (Twice(d,x=>x.Charge<20)) checks.Add("Заряд ниже 20 %. Зарядите батарею и повторите проверку.");
+            if (run.Bench==null && Twice(d,x=>x.Charge<20)) checks.Add("Заряд ниже 20 %. Зарядите батарею и повторите проверку.");
             if (d.Any(x=>x.Charging==true && x.Discharging==true)) checks.Add("ИБП одновременно сообщил о зарядке и разряде.");
             if (d.Any(x=>x.Discharging==true && x.AC==true && x.Test!=5)) checks.Add("Разряд при наличии сети. Проверьте режим ИБП.");
             if (run.Mode==Mode.SelfTest && run.End==End.Complete && !run.Last.Mains) checks.Add("После самотеста питание от сети не подтверждено.");
-            if (run.Mode != Mode.Battery && run.Mode!=Mode.SelfTest && d.Any(x=>x.AC==false || x.OnBattery)) checks.Add("Зафиксирована работа без сети или разряд. Проверьте входное питание.");
+            if (run.Mode != Mode.Battery && run.Mode!=Mode.SelfTest && run.Mode!=Mode.Bench && d.Any(x=>x.AC==false || x.OnBattery)) checks.Add("Зафиксирована работа без сети или разряд. Проверьте входное питание.");
             if (run.Mode == Mode.Battery && !v.Battery.Returned && run.End != End.Running) checks.Add("Полный переход с сети на батарею и обратно не зафиксирован.");
             if (run.Mode == Mode.Battery && v.Battery.Returned && !v.Battery.Controlled)
                 checks.Add("Переход подтверждён, данных о работе под нагрузкой недостаточно. "+v.Evidence.Conditions);
@@ -278,6 +287,7 @@ namespace UpsCheck
             if (d.Any(x=>x.Load.HasValue) && d.Max(x=>x.Load)<15) v.Notes.Add("Нагрузка ниже 15 %. Показания при малой нагрузке могут быть неточны. Прогноз нельзя переносить на рабочую нагрузку.");
             if (!v.Battery.Returned) v.Notes.Add("Переход с сети на батарею и обратно не подтверждён.");
             v.Notes.Add("Заряд и прогноз ИБП не измеряют остаточную ёмкость батареи.");
+            if (run.Bench!=null) run.Bench.Apply(v,run);
             return v;
         }
     }

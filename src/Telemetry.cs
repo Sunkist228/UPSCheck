@@ -8,6 +8,7 @@ namespace UpsCheck
     public sealed class Sample
     {
         public double At;
+        public double? MeterWatts, MeterOutput;
         public double? Input, Output, Battery, Charge, Load, Runtime, Power, Temp, Hertz, OutHertz;
         public double? RatedPower, RatedBattery, RatedInput, Cycles;
         public double? RatedOutput, RatedOutHz, RatedVA, Apparent, OutAmps, TransferLow, TransferHigh;
