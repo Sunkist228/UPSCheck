@@ -1,0 +1,234 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Ports;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace UpsCheck
+{
+    internal sealed partial class Dashboard
+    {
+        void Page(bool history)
+        {
+            Visible("Home",!history);
+            Visible("History",history);
+            Button("HomeTab").Foreground=Chart.Color(history?"162340":"2855D9");
+            Button("HistoryTab").Foreground=Chart.Color(history?"2855D9":"162340");
+            Button("HomeTab").Background=history?Brushes.White:Tint(Level.Unknown);
+            Button("HistoryTab").Background=history?Tint(Level.Unknown):Brushes.White;
+            if (history) Filter(); else Draw();
+        }
+        void Filter()
+        {
+            var grid=Get<DataGrid>("Records");
+            var previous=grid.SelectedItems.Cast<Record>().ToList();
+            string q=Get<TextBox>("Search").Text.Trim();
+            var shown=archive.Items.Where(x=>(x.Model+" "+x.Number+" "+x.Run.Device.Serial+" "+x.Run.Device.Usb).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
+                .OrderByDescending(x=>x.Run.Started).ToList();
+            grid.ItemsSource=shown;
+            foreach (var item in previous.Intersect(shown)) grid.SelectedItems.Add(item);
+            if (grid.SelectedItems.Count==0 && shown.Count>0) grid.SelectedIndex=0;
+            Text("HistoryCaption","История"+(archive.Items.Count>0?"   "+archive.Items.Count:""));
+            Visible("NoRecords",shown.Count==0);
+            Text("NoRecords",q.Length>0?"Совпадений нет":demo ? "Демонстрационные проверки не сохраняются" : "Проверок пока нет");
+            HistoryButtons();
+        }
+        void HistoryButtons()
+        {
+            var grid=Get<DataGrid>("Records");
+            int n=grid.SelectedItems.Count;
+            Button("HistoryResult").IsEnabled=n==1;
+            Button("HistoryFolder").IsEnabled=n==1;
+            Button("HistoryLabels").IsEnabled=n>0;
+            Button("HistoryLabels").Content=n>1 ? "Печать ярлыков · "+n : "Печать ярлыка";
+            Text("HistoryCount","Выбрано "+n+" из "+grid.Items.Count+
+                (archive.Skipped>0 ? "   Не прочитано · "+archive.Skipped : "    Ctrl или Shift для выбора нескольких"));
+        }
+        void OpenFolder()
+        {
+            var record=Get<DataGrid>("Records").SelectedItem as Record;
+            if (record!=null) Open(record.Folder);
+        }
+        void Open(string path)
+        {
+            try
+            {
+                if (!Directory.Exists(path)) throw new IOException("Папка не найдена.");
+                Process.Start(new ProcessStartInfo {FileName=path,UseShellExecute=true});
+            }
+            catch(Exception e) { Error(e.Message); }
+        }
+        void ShowSelected()
+        {
+            var record=Get<DataGrid>("Records").SelectedItem as Record;
+            if (record!=null) ShowReport(record.Run,record);
+        }
+
+        Window Dialog(string name,double w,double h)
+        {
+            var window=new Window {Owner=Window,Title=name,Width=Math.Min(w,SystemParameters.WorkArea.Width),
+                Height=Math.Min(h,SystemParameters.WorkArea.Height),MinWidth=550,MinHeight=420,
+                WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=Chart.Color("F3F6FB"),
+                Foreground=Chart.Color("162340"),FontFamily=new FontFamily("Segoe UI"),FontSize=14};
+            window.Resources=Window.Resources;
+            return window;
+        }
+        static Button Command(string name, Action click, bool primary=false)
+        {
+            var b=new Button{Content=name,Margin=new Thickness(0,0,9,0)};
+            if (primary) { b.Background=Accent(Level.Unknown); b.Foreground=Brushes.White; }
+            b.Click+=(sender,e)=>click();
+            return b;
+        }
+        static TextBlock Line(string value,int size=14,bool bold=false)
+        {
+            return new TextBlock {Text=value,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
+                TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,9),Foreground=Chart.Color(bold?"162340":"526887")};
+        }
+        void ShowReport(Run run,Record record)
+        {
+            if (run==null) return;
+            var w=Dialog("UPSCheck  ·  Отчёт",835,725);
+            var v=Verdict.Analyze(run);
+            var panel=new DockPanel {Margin=new Thickness(22)};
+            var title=Line((run.End==End.Running ? "Промежуточный отчёт" : v.Head)+"  ·  "+run.Device.Caption,20,true);
+            title.Foreground=Accent(v.Level);
+            DockPanel.SetDock(title,Dock.Top);
+            panel.Children.Add(title);
+            var buttons=new WrapPanel {Margin=new Thickness(0,12,0,0)};
+            DockPanel.SetDock(buttons,Dock.Bottom);
+            panel.Children.Add(buttons);
+            var content=Report.Text(run,archive.Previous(run));
+            buttons.Children.Add(Command("Скопировать",()=>{
+                try {Clipboard.SetText(content);} catch (Exception ex) {Error(ex.Message);}
+            }));
+            if (record!=null) buttons.Children.Add(Command("Папка с CSV",()=>Open(record.Folder)));
+            if (run.End!=End.Running) buttons.Children.Add(Command("Ярлык…",()=>ShowLabels(w,new[]{run})));
+            buttons.Children.Add(Command("Сохранить как…",()=>{
+                var save=new Microsoft.Win32.SaveFileDialog{FileName="UPSCheck-"+run.Started.ToString("yyyyMMdd-HHmmss"),DefaultExt=".txt",
+                    Filter="Текстовый отчёт|*.txt|Измерения CSV|*.csv"};
+                if (save.ShowDialog(w)==true)
+                    try { File.WriteAllText(save.FileName,save.FilterIndex==2 ? Report.Csv(run) : content,Encoding.UTF8); }
+                    catch (Exception ex) {Error(ex.Message);}
+            }));
+            buttons.Children.Add(Command("Готово",()=>w.Close(),true));
+            panel.Children.Add(new TextBox {Text=content,IsReadOnly=true,BorderBrush=Chart.Color("D9E3F1"),Padding=new Thickness(17),
+                VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+                TextWrapping=TextWrapping.Wrap,Foreground=Chart.Color("1D3453"),FontFamily=new FontFamily("Consolas"),FontSize=15});
+            w.Content=panel;
+            w.ShowDialog();
+        }
+
+        void Connect()
+        {
+            var w=Dialog("UPSCheck  ·  Подключение",650,660);
+            var p=new StackPanel {Margin=new Thickness(24,18,24,16)};
+            w.Content=new ScrollViewer {Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            p.Children.Add(Line("Устройства Windows",19,true));
+            p.Children.Add(Line("UPSCheck автоматически ищет ИБП USB HID и резервные батареи Windows. Если ИБП не появился, проверьте кабель передачи данных и наличие драйвера."));
+            var usb=Line("Поиск интерфейсов…",13);
+            p.Children.Add(usb);
+            w.Loaded+=async (sender,e)=>{
+                try
+                {
+                    var all=await Task.Run(()=>Endpoint.List());
+                    var others=all.Where(x=>!slots.Any(s=>s.Key==x.Key)).Select(x=>Endpoint.UsbId(x.Key)).Where(x=>x!="").Distinct().Take(14);
+                    string ids=string.Join("   ",others);
+                    usb.Text="Распознано ИБП Windows · "+slots.Count(s=>!s.Manual)+(ids=="" ? "" :
+                        "\nДругие интерфейсы HID и батарей (могут быть не ИБП)\n"+ids);
+                }
+                catch (Exception ex) {usb.Text=ex.Message;}
+            };
+            p.Children.Add(Line("Network UPS Tools",18,true));
+            p.Children.Add(Line("Для устройств с уже настроенным драйвером NUT. Только чтение с локального сервера 127.0.0.1, порт 3493."));
+            var nutRow=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,15)};
+            var names=new ComboBox {Width=178,Margin=new Thickness(0,0,10,0),VerticalContentAlignment=VerticalAlignment.Center};
+            var status=Line("",13);
+            var add=Command("Подключить",()=>{},true);
+            add.IsEnabled=false;
+            Button discover=null;
+            discover=Command("Найти в NUT",async ()=>{
+                discover.IsEnabled=false;
+                add.IsEnabled=false;
+                try
+                {
+                    var list=await Task.Run(()=>Nut.Names());
+                    names.ItemsSource=list;
+                    names.SelectedIndex=list.Length>0 ? 0 : -1;
+                    add.IsEnabled=list.Length>0;
+                    status.Text=list.Length>0 ? "" : "Сервер NUT не вернул ни одного ИБП.";
+                }
+                catch(Exception ex) {status.Text="Не удалось получить список NUT. "+ex.GetBaseException().Message;}
+                finally {discover.IsEnabled=true;}
+            });
+            nutRow.Children.Add(discover);nutRow.Children.Add(names);nutRow.Children.Add(add);
+            p.Children.Add(nutRow);
+            p.Children.Add(Line("Megatec Q1 · USB–COM или Cypress",18,true));
+            p.Children.Add(Line("Выберите только ИБП с поддержкой Q1. Программа запрашивает состояние. Для COM используется 8N1. Напряжение АКБ иногда передаётся на один блок."));
+            var ports=new ComboBox {Width=188,Margin=new Thickness(0,0,10,0),VerticalContentAlignment=VerticalAlignment.Center};
+            var bridges=new System.Collections.Generic.Dictionary<string,string>();
+            try
+            {
+                foreach (string port in SerialPort.GetPortNames()) ports.Items.Add(port);
+                foreach (string path in Hid.Paths().Where(x=>Endpoint.UsbId(x)=="0665:5161"))
+                {
+                    string label="USB 0665:5161 · "+(bridges.Count+1);
+                    bridges.Add(label,path);
+                    ports.Items.Add(label);
+                }
+            }
+            catch(Exception ex) {status.Text=ex.Message;}
+            var speed=new ComboBox {Width=115,Margin=new Thickness(0,0,10,0),ItemsSource=new[]{2400,4800,9600,19200}, SelectedIndex=0,VerticalContentAlignment=VerticalAlignment.Center};
+            var comRow=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,14)};
+            var q1=Command("Запросить Q1",()=>{},true);
+            q1.IsEnabled=false;
+            ports.SelectionChanged+=(sender,e)=>{
+                q1.IsEnabled=ports.SelectedItem!=null;
+                speed.IsEnabled=ports.SelectedItem!=null && !bridges.ContainsKey((string)ports.SelectedItem);
+            };
+            comRow.Children.Add(ports);comRow.Children.Add(speed);comRow.Children.Add(q1);
+            p.Children.Add(comRow);
+            if (ports.Items.Count==0) status.Text="COM-порты и мосты Cypress 0665:5161 не найдены.";
+            status.Foreground=Accent(Level.Warning);
+            p.Children.Add(status);
+            Func<string,Func<ISource>,Task> attach=async (key,create)=>{
+                var existing=slots.FirstOrDefault(x=>x.Key==key);
+                if (existing!=null) {Get<ComboBox>("Selector").SelectedItem=existing; Page(false); w.Close();return;}
+                p.IsEnabled=false;
+                status.Text="Проверяю ответ ИБП…";
+                try
+                {
+                    var src=await Task.Run(create);
+                    if (!w.IsVisible) {src.Dispose(); return;}
+                    Add(src,key);
+                    Page(false);
+                    w.Close();
+                }
+                catch(Exception ex) {status.Text="Подключение не выполнено. "+ex.GetBaseException().Message;}
+                finally { p.IsEnabled=true; }
+            };
+            add.Click+=async (sender,e)=>{
+                var id=names.SelectedItem as string;
+                if (id!=null) await attach("nut:"+id,()=>new Nut(id));
+            };
+            q1.Click+=async (sender,e)=>{
+                var id=ports.SelectedItem as string; int rate=(int)speed.SelectedItem;
+                if (id==null) return;
+                if (bridges.ContainsKey(id)) await attach(Endpoint.Base(bridges[id]),()=>new Hid.Cypress(bridges[id]));
+                else await attach("com:"+id,()=>new Megatec(id,rate));
+            };
+            var footer=new WrapPanel();
+            var selected=Current;
+            if (selected!=null && selected.Manual)
+                footer.Children.Add(Command("Отключить "+selected.Info.Usb,()=>{ Release(selected);w.Close(); }));
+            footer.Children.Add(Command("Закрыть",()=>w.Close()));
+            p.Children.Add(footer);
+            w.ShowDialog();
+        }
+    }
+}
